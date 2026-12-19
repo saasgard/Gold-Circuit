@@ -157,7 +157,7 @@ local function RowTooltip(self)
       GameTooltip:AddDoubleLine("  listed + War Mode", ns.Money(q.base) .. " + " .. ns.Money(q.gold - q.base), 0.6, 0.6, 0.6, 0.8, 0.8, 0.8)
     end
     if q.saZone then
-      GameTooltip:AddLine("Counts toward the Special Assignment in " .. q.zone .. ".", 1, 0.82, 0, true)
+      GameTooltip:AddLine("Counts toward the Special Assignment in " .. (q.saZone.zone or "?") .. ".", 1, 0.82, 0, true)
     end
   end
   if q.expires then GameTooltip:AddDoubleLine("Time left", ns.Duration(q.expires - time()), 0.7, 0.7, 0.7, 1, 1, 1) end
@@ -250,7 +250,7 @@ function Win:Update()
   local saZones = ns.WQ.SAZones(c, saList)
   for _, q in ipairs(list) do
     q.dist = ns.WQ.Distance(q.qid, pc, px, py)
-    q.saZone = ns.WQ.CountsForSA(q.title) and saZones[(tostring(q.zone or ""):lower():gsub("^the%s+", ""))] and true or false
+    q.saZone = ns.WQ.CountsForSA(q.title) and saZones[ns.WQ.SAZoneKey(q.zone)] or nil
   end
   if s.sort == "distance" then
     -- nearest first; quests in another area (or with no position) go last, by gold

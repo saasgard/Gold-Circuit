@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- Special Assignments: world quests in Slayer's Rise now count toward the Voidstorm assignment, in the progress, the world quests open in the zone and the SA tag in the World Quest Tracker.
+
 ## 1.4.1
 
 ### Fixes

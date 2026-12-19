@@ -828,6 +828,21 @@ WQ.CLICK_HINT = "Click: track · Shift: map · Ctrl: pin · Right-click: skip & 
 local function NormZone(z) return (tostring(z or ""):lower():gsub("^the%s+", "")) end
 function WQ.SameZone(a, b) return a and b and NormZone(a) == NormZone(b) or false end
 
+-- Areas with their own map whose world quests count toward the Special
+-- Assignment of the zone around them: [area map] = zone map.
+local SA_PARENT = { [2444] = 2405 } -- Slayer's Rise -> Voidstorm
+
+-- Zone name to compare for Special Assignments. Goes by name (from the map
+-- IDs, so any client language) because the turn-in log is kept by name.
+function WQ.SAZoneKey(zone)
+  local key = NormZone(zone)
+  for area, parent in pairs(SA_PARENT) do
+    local a, p = C_Map.GetMapInfo(area), C_Map.GetMapInfo(parent)
+    if a and p and a.name and p.name and key == NormZone(a.name) then return NormZone(p.name) end
+  end
+  return key
+end
+
 -- Open Special Assignments for a character: zone, time left and unlock
 -- progress (3 world quests in that zone). Progress comes from the quest's
 -- objectives when the game provides it, otherwise from the world quests
@@ -850,6 +865,7 @@ function WQ.SpecialAssignments(c)
       local done = (c.wqDone and c.wqDone[qid]) or turnedIn[key] or false
       local prog = c.saProgress and c.saProgress[qid]
       local unlockedNow = c.saUnlocked and c.saUnlocked[key] == c.weekReset
+      local zoneKey = WQ.SAZoneKey(e.zone)
       local have, need, exact
       if unlockedNow then
         -- its unlock step was turned in this week
@@ -862,7 +878,7 @@ function WQ.SpecialAssignments(c)
       else
         need, have, exact = e.saNeed or 3, 0, false
         for zone, log in pairs(c.wqZoneLog or {}) do
-          if WQ.SameZone(zone, e.zone) then
+          if WQ.SAZoneKey(zone) == zoneKey then
             for _, t in pairs(log) do
               if t >= (e.firstSeen or 0) then have = have + 1 end
             end
@@ -872,7 +888,7 @@ function WQ.SpecialAssignments(c)
       end
       local open = 0
       for q2, w in pairs(ns.DB.wq) do
-        if not w.sa and not w.activity and CountsForSA(w.title) and WQ.SameZone(w.zone, e.zone)
+        if not w.sa and not w.activity and CountsForSA(w.title) and WQ.SAZoneKey(w.zone) == zoneKey
            and (not w.expires or w.expires > now) and not (c.wqDone and c.wqDone[q2]) then open = open + 1 end
       end
       out[#out + 1] = {
@@ -895,7 +911,7 @@ end
 function WQ.SAZones(c, list)
   local z = {}
   for _, sa in ipairs(list or WQ.SpecialAssignments(c)) do
-    if not sa.done then z[NormZone(sa.zone)] = sa end
+    if not sa.done then z[WQ.SAZoneKey(sa.zone)] = sa end
   end
   return z
 end
