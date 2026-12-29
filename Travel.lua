@@ -785,12 +785,13 @@ end
 
 local nodeP, nodeK, nodeR, nodeDist, nodePrev, nodeDone = {}, {}, {}, {}, {}, {}
 
--- cooling: also use teleports that are only waiting on their cooldown (to
--- show what would be used once it's ready).
-function Travel.Plan(goal, start, cooling)
-  start = start or Travel.Sample()
-  if not start then return nil, "Your position isn't available here." end
-  if not goal then return nil, "Track a world quest (click it) or set a map pin." end
+local function PortalCost(pt) return 3 + ((pt.load ~= false) and (S().loading or 15) or 0) end
+
+-- Fills the node arrays with the cheapest way from start (node 1) to the
+-- goal (node 2), or without a goal, to everywhere you can get. Returns the
+-- number of nodes.
+local NO_GOAL = {} -- on no continent, so it's never reached
+local function Search(start, goal, cooling)
   local s = S()
   local load = s.loading or 15
   local penalty = s.minSaving or 20
@@ -800,7 +801,7 @@ function Travel.Plan(goal, start, cooling)
   local NP, NK, NR, dist, prev, done = nodeP, nodeK, nodeR, nodeDist, nodePrev, nodeDone
   local n = 0
   local function node(p, kind, ref) n = n + 1; NP[n], NK[n], NR[n] = p, kind, ref end
-  node(start, "start"); node(goal, "goal")
+  node(start, "start"); node(goal or NO_GOAL, "goal")
 
   -- teleports usable now: start -> destination
   for _, t in ipairs(Travel.Teleports()) do
@@ -820,7 +821,6 @@ function Travel.Plan(goal, start, cooling)
   for i = 1, n do dist[i], prev[i], done[i] = nil, nil, nil end
   for i = n + 1, #NP do NP[i], NK[i], NR[i], dist[i], prev[i], done[i] = nil, nil, nil, nil, nil, nil end
 
-  local function PortalCost(pt) return 3 + ((pt.load ~= false) and load or 0) end
   local function Relax(u, j, cost)
     local nd = dist[u] + cost
     if not dist[j] or nd < dist[j] then dist[j], prev[j] = nd, u end
@@ -850,6 +850,18 @@ function Travel.Plan(goal, start, cooling)
       end
     end
   end
+  return n
+end
+
+-- cooling: also use teleports that are only waiting on their cooldown (to
+-- show what would be used once it's ready).
+function Travel.Plan(goal, start, cooling)
+  start = start or Travel.Sample()
+  if not start then return nil, "Your position isn't available here." end
+  if not goal then return nil, "Track a world quest (click it) or set a map pin." end
+  Search(start, goal, cooling)
+  local NP, NK, NR, dist, prev = nodeP, nodeK, nodeR, nodeDist, nodePrev
+  local load = S().loading or 15
 
   local direct = FlyCost(start, goal)
   if not dist[2] then
@@ -874,6 +886,41 @@ function Travel.Plan(goal, start, cooling)
   local total = 0
   for _, st in ipairs(steps) do total = total + (st.time or 0) end
   return { reachable = true, steps = steps, total = total, direct = direct, goal = goal }
+end
+
+-- Every place a portal or ready teleport can put you from here:
+-- { p = where you land, cost = seconds, yards = flown to get there,
+-- via = the first portal / teleport taken }. One search covers a whole
+-- list of quests: see Travel.RouteDistance.
+function Travel.Exits(start)
+  local out = {}
+  if not (start and S().enabled) then return out end
+  for i = 3, Search(start) do
+    if nodeDist[i] and nodeK[i] ~= "portalIn" then
+      local yards, via, at = 0, nil, i
+      while nodePrev[at] do
+        local u = nodePrev[at]
+        if nodeK[at] == "portalIn" then yards = yards + (Dist(nodeP[u], nodeP[at]) or 0)
+        elseif nodeK[at] == "tele" then via = nodeR[at].label
+        else via = string.format("Portal in %s » %s", nodeR[at].from.zone or "?", nodeR[at].to.zone or "?") end
+        at = u
+      end
+      out[#out + 1] = { p = nodeP[i], cost = nodeDist[i], yards = yards, via = via }
+    end
+  end
+  return out
+end
+
+-- Yards flown to p (cont, x, y) on the fastest route through one of the
+-- exits (same choice as Travel.Plan), and the first portal / teleport on
+-- it. Nil when no known route leads there.
+function Travel.RouteDistance(exits, p)
+  local best, yards, via
+  for _, e in ipairs(exits) do
+    local cost, d = FlyCost(e.p, p)
+    if cost and (not best or e.cost + cost < best) then best, yards, via = e.cost + cost, e.yards + d, e.via end
+  end
+  return yards, via
 end
 
 function Travel.FormatTime(sec)

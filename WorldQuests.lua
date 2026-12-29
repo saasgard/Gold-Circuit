@@ -815,7 +815,7 @@ function WQ.Distance(qid, pc, px, py)
 end
 
 function WQ.FormatDistance(yd)
-  if not yd then return "|cff666666—|r" end
+  if not yd then return "|cff888888—|r" end
   if yd >= 1000 then return string.format("%.1fk yd", yd / 1000) end
   return string.format("%d yd", math.floor(yd / 10 + 0.5) * 10)
 end

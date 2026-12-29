@@ -13,8 +13,8 @@ local SORTS = { "gold", "distance", "time", "zone" }
 local SORT_LABEL = { gold = "Gold", distance = "Distance", time = "Time left", zone = "Zone" }
 -- columns: x, width, justify
 local COL = {
-  icon = { 6, 16, "CENTER" }, name = { 24, 170 }, zone = { 198, 92 },
-  dist = { 292, 46, "RIGHT" }, time = { 340, 40, "RIGHT" }, gold = { 382, 46, "RIGHT" },
+  icon = { 6, 16, "CENTER" }, name = { 24, 156 }, zone = { 184, 92 },
+  dist = { 278, 46, "RIGHT" }, time = { 326, 54, "RIGHT" }, gold = { 382, 46, "RIGHT" },
 }
 local ACCENT = St.ACCENT
 
@@ -35,7 +35,7 @@ function Win:Create()
   s.sort = s.sort or "gold"
 
   local f, close, title = St.MovableWindow({
-    name = "GoldCircuitWQFrame", title = "Gold World Quests", w = WIDTH, h = 120,
+    name = "GoldCircuitWQFrame", title = "World Quest Tracker", w = WIDTH, h = 120,
     posTable = s, posKey = "pos", default = { "RIGHT", "RIGHT", -320, 0 },
     locked = function() return s.locked end, onClose = function() Win:Toggle(false) end,
   })
@@ -161,7 +161,8 @@ local function RowTooltip(self)
     end
   end
   if q.expires then GameTooltip:AddDoubleLine("Time left", ns.Duration(q.expires - time()), 0.7, 0.7, 0.7, 1, 1, 1) end
-  GameTooltip:AddDoubleLine("Distance", q.dist and ns.WQ.FormatDistance(q.dist) or "different area", 0.7, 0.7, 0.7, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Distance", q.dist and ns.WQ.FormatDistance(q.dist) or "no known route", 0.7, 0.7, 0.7, 1, 1, 1)
+  if q.via then GameTooltip:AddDoubleLine("  via", q.via, 0.6, 0.6, 0.6, 0.8, 0.8, 0.8) end
   local state = ns.WQ.IsSuperTracked(q.qid) and "|cff33ff66active waypoint|r" or (ns.WQ.IsWatched(q.qid) and "tracked" or "not tracked")
   GameTooltip:AddDoubleLine("Status", state, 0.7, 0.7, 0.7, 1, 1, 1)
   GameTooltip:AddLine(" ")
@@ -209,7 +210,7 @@ local function FillRow(b, q, odd, nearest)
   b:EnableMouse(not isHeader)
   b.qid, b.q = (not isHeader) and q.qid or nil, q
   if isHeader then
-    b.label:SetText(St.SECTION_TEXT .. q.header .. "|r  |cff777777" .. (q.note or "") .. "|r")
+    b.label:SetText(St.SECTION_TEXT .. q.header .. "|r  |cff888888" .. (q.note or "") .. "|r")
     b.bg:SetColorTexture(St.SectionColors())
     b.accent:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
     b.accent:Show()
@@ -222,13 +223,14 @@ local function FillRow(b, q, odd, nearest)
   local ac = super and St.ACTIVE or ACCENT
   b.accent:SetColorTexture(ac[1], ac[2], ac[3], 1)
   b.icon:SetText(super and ICON_SUPER or (watched and ICON_WATCH or ""))
-  b.dist:SetText(ns.WQ.FormatDistance(q.dist))
+  -- grey: through a portal or teleport, not a straight line from here
+  b.dist:SetText(q.via and ("|cff888888" .. ns.WQ.FormatDistance(q.dist) .. "|r") or ns.WQ.FormatDistance(q.dist))
   local left = q.expires and (q.expires - now) or nil
-  b.time:SetText(left and ((left < 4 * 3600 and "|cffff5555" or "|cffaaaaaa") .. ns.Duration(left) .. "|r") or "")
+  b.time:SetText(left and ((left < 4 * 3600 and "|cffff5555" or "|cff888888") .. ns.Duration(left) .. "|r") or "")
   if q.isSA then
     b.name:SetText(q.short ~= "" and q.short or "Special Assignment")
     b.zone:SetText("|cff888888" .. (q.zone or "?") .. "|r")
-    b.gold:SetText(q.unlocked and "|cff66dd77ready|r" or ("|cffc9b27a" .. q.have .. "/" .. q.need .. "|r"))
+    b.gold:SetText(q.unlocked and "|cff33ff66ready|r" or ("|cffffee55" .. q.have .. "/" .. q.need .. "|r"))
   else
     b.name:SetText((nearest and "|cff33ff66»|r " or "") .. (q.title or ("WQ " .. q.qid)))
     b.zone:SetText("|cff888888" .. (q.zone or "?") .. "|r" .. (q.saZone and " |cffffd100SA|r" or ""))
@@ -248,13 +250,26 @@ function Win:Update()
   local pc, px, py = ns.WQ.PlayerWorldPos()
   local saList = ns.WQ.SpecialAssignments(c)
   local saZones = ns.WQ.SAZones(c, saList)
+  -- Straight line on this continent; elsewhere, what's flown on the way
+  -- there: to the portal (or nothing, for a teleport) and on from its exit.
+  local exits
+  local function SetDistance(q)
+    q.dist, q.via = ns.WQ.Distance(q.qid, pc, px, py), nil
+    if q.dist or not pc then return end
+    local cont, x, y = ns.WQ.QuestWorldPos(q.qid)
+    if not cont then return end
+    exits = exits or ns.Travel.Exits(ns.Travel.Sample())
+    q.dist, q.via = ns.Travel.RouteDistance(exits, { cont = cont, x = x, y = y })
+  end
   for _, q in ipairs(list) do
-    q.dist = ns.WQ.Distance(q.qid, pc, px, py)
+    SetDistance(q)
     q.saZone = ns.WQ.CountsForSA(q.title) and saZones[ns.WQ.SAZoneKey(q.zone)] or nil
   end
   if s.sort == "distance" then
-    -- nearest first; quests in another area (or with no position) go last, by gold
+    -- nearest first; then quests through a portal or teleport (loading
+    -- screens, cooldowns), nearest first; those with no known way last, by gold
     table.sort(list, function(a, b)
+      if a.dist and b.dist and (a.via ~= nil) ~= (b.via ~= nil) then return a.via == nil end
       if a.dist and b.dist then return a.dist < b.dist end
       if a.dist or b.dist then return a.dist ~= nil end
       return a.gold > b.gold
@@ -282,7 +297,7 @@ function Win:Update()
   for _, sa in ipairs(saList) do
     if not sa.done then
       sa.isSA = true
-      sa.dist = ns.WQ.Distance(sa.qid, pc, px, py)
+      SetDistance(sa)
       sas[#sas + 1] = sa
     end
   end

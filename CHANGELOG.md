@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+- World Quest Tracker: quests in another area now show a distance too: how far you fly to the portal plus from its exit to the quest (a teleport or hearthstone counts from where it lands). It's shown in grey, follows the same route as the directions, and the tooltip says which portal or teleport it goes through. Sorting by distance puts them after the quests you can fly straight to.
+- World Quest Tracker: the Left column is wider, so times like "10h 23m" are no longer cut off.
+- World Quest Tracker: its window title now matches its name everywhere else (it said Gold World Quests).
+- One look everywhere: Setup's checkboxes and number boxes match the rest of the addon, "Reagent prices from" is a dropdown, Cashflow's "Clear filters" is a button, lists on the Route, Orders and Cashflow tabs have striped rows, and colours mean the same in all windows.
+
 ## 1.4.2
 
 ### Fixes

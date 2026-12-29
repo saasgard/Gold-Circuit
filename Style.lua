@@ -250,6 +250,49 @@ function Style.Dropdown(parent, w, onClick)
   return b
 end
 
+-- Checkbox: the same small framed box as in the menus. Works like any
+-- CheckButton (SetChecked / GetChecked / SetEnabled).
+function Style.Checkbox(parent)
+  local b = CreateFrame("CheckButton", nil, parent, "BackdropTemplate")
+  b:SetSize(14, 14)
+  b:SetHitRectInsets(-4, -4, -4, -4)
+  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  local mark = b:CreateTexture(nil, "OVERLAY")
+  mark:SetColorTexture(1, 1, 1, 1)
+  mark:SetVertexColor(unpack(Style.GLYPH_HI))
+  b:SetCheckedTexture(mark)
+  mark:ClearAllPoints()
+  mark:SetPoint("CENTER")
+  mark:SetSize(8, 8)
+  local function Look(hover)
+    b:SetBackdropColor(hover and 1 or 0, hover and 1 or 0, hover and 1 or 0, hover and 0.10 or 0.4)
+    b:SetBackdropBorderColor(G[1], G[2], G[3], hover and 1 or 0.8)
+  end
+  Look(false)
+  b:SetScript("OnEnter", function() Look(true) end)
+  b:SetScript("OnLeave", function() Look(false) end)
+  b:SetScript("OnEnable", function() b:SetAlpha(1) end)
+  b:SetScript("OnDisable", function() b:SetAlpha(0.4) end)
+  return b
+end
+
+-- Text box: a dark framed field, its edge brighter while you type in it.
+-- (HookScript the focus events, so this look keeps working.)
+function Style.EditBox(parent, w)
+  local e = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
+  e:SetSize(w, 18)
+  e:SetFontObject(GameFontHighlightSmall)
+  e:SetTextInsets(5, 5, 0, 0)
+  e:SetAutoFocus(false)
+  e:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  e:SetBackdropColor(0, 0, 0, 0.4)
+  local function Edge(on) e:SetBackdropBorderColor(G[1], G[2], G[3], on and 1 or 0.45) end
+  Edge(false)
+  e:SetScript("OnEditFocusGained", function(s) Edge(true); s:HighlightText() end)
+  e:SetScript("OnEditFocusLost", function(s) Edge(false); s:HighlightText(0, 0) end)
+  return e
+end
+
 -- Slim scrollbar for a plain ScrollFrame: up / down glyph buttons, a
 -- tinted track and a gold thumb sized to the visible part. Mouse wheel
 -- scrolls; it hides when there's nothing to scroll.

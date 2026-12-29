@@ -85,7 +85,7 @@ function Op:Create()
   self.hint:SetPoint("BOTTOMLEFT", 10, 7)
   self.hint:SetWidth(WIDTH - 20)
   self.hint:SetJustifyH("LEFT")
-  self.hint:SetText("Click: open one   Right-click: never show this item")
+  self.hint:SetText("Click: open one · Right-click: never show this item")
 
   f:Hide()
   f:HookScript("OnHide", function()
@@ -104,7 +104,7 @@ local function RowTooltip(r)
   GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
   GameTooltip:SetBagItem(r.bag, r.slot)
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine("Click: open one   Right-click: never show this item here", 0.6, 0.6, 0.6, true)
+  GameTooltip:AddLine("Click: open one · Right-click: never show this item here", 0.6, 0.6, 0.6, true)
   GameTooltip:Show()
 end
 

@@ -230,7 +230,7 @@ end
 -- Tooltip for the single "World Quests" route entry.
 function UI.WQGroupTooltip(tt, s)
   tt:AddLine("Gold World Quests", 1, 0.82, 0)
-  tt:AddDoubleLine(s.count .. " open on this character", ns.Money(s.gold), 0.8, 0.8, 0.8, 1, 1, 1)
+  tt:AddDoubleLine(s.count .. " open on this character", ns.Money(s.gold), 0.7, 0.7, 0.7, 1, 1, 1)
   tt:AddLine(" ")
   local now = time()
   for i, q in ipairs(s.list or {}) do
@@ -510,8 +510,9 @@ function UI:RenderRoute(p)
   if #saList > 0 then
     y = Header(p, y + 4, "Special Assignments", #saList .. " up · unlock with 3 world quests in their zone")
     local now = time()
-    for _, sa in ipairs(saList) do
+    for i, sa in ipairs(saList) do
       local left = sa.expires and (sa.expires - now)
+      Stripe(p, 0, y - 2, CW, 18, i % 2 == 0)
       T(p, 14, y, sa.unlocked and ICON_DONE or ICON_LOG, 20)
       T(p, 40, y, sa.short ~= "" and sa.short or "Special Assignment", 280)
       T(p, 330, y, sa.unlocked and (GREEN .. "ready to do|r") or
@@ -531,7 +532,8 @@ function UI:RenderRoute(p)
 
   if #r.done > 0 then
     y = Header(p, y + 4, "Done this week")
-    for _, s in ipairs(r.done) do
+    for i, s in ipairs(r.done) do
+      Stripe(p, 0, y - 2, CW, 18, i % 2 == 0)
       T(p, 14, y, ICON_DONE, 20)
       T(p, 40, y, GREY .. s.name .. (s.count > 1 and string.format(" (%d/%d)", s.done, s.count) or "") .. "|r", 280)
       local w = r.char.weekly[s.key]
@@ -552,6 +554,7 @@ function UI:RenderRoute(p)
   for _, q in ipairs(ns.AltQueue()) do
     if q.key ~= key and q.gold > 0 then
       shown = shown + 1
+      Stripe(p, 0, y - 2, CW, 18, shown % 2 == 0)
       T(p, 14, y, shown .. ".", 20, "RIGHT")
       T(p, 40, y, ns.ColorName(q.key, q.c) .. GREY .. "  (" .. (q.key:match("%-(.+)$") or "") .. ")|r", 280)
       T(p, 330, y, q.left .. " tasks left", 130)
@@ -583,17 +586,17 @@ function UI:RenderAlts(p)
   local y = 4
   local queue = ns.AltQueue()
 
-  T(p, 4, y, GOLD .. "Character|r", 150)
-  T(p, 150, y, GOLD .. "Lvl|r", 34, "CENTER")
+  T(p, 4, y, GREY .. "Character|r", 150)
+  T(p, 150, y, GREY .. "Lvl|r", 34, "CENTER")
   for i, a in ipairs(acts) do
-    T(p, x0 + (i - 1) * colW, y, GOLD .. a.short .. "|r", colW, "CENTER")
+    T(p, x0 + (i - 1) * colW, y, GREY .. a.short .. "|r", colW, "CENTER")
   end
   local xw = x0 + #acts * colW
-  if wqW > 0 then T(p, xw, y, GOLD .. "WQs|r", wqW, "CENTER") end
+  if wqW > 0 then T(p, xw, y, GREY .. "WQs|r", wqW, "CENTER") end
   local xr = xw + wqW + 6
-  T(p, xr, y, GOLD .. "Net wk|r", 76, "RIGHT")
-  T(p, xr + 80, y, GOLD .. "Left (est)|r", 80, "RIGHT")
-  T(p, xr + 164, y, GOLD .. "On hand|r", 84, "RIGHT")
+  T(p, xr, y, GREY .. "Net wk|r", 76, "RIGHT")
+  T(p, xr + 80, y, GREY .. "Left (est)|r", 80, "RIGHT")
+  T(p, xr + 164, y, GREY .. "On hand|r", 84, "RIGHT")
   y = y + 20
 
   local totLeft, totHand, totNet = 0, 0, 0
@@ -763,13 +766,15 @@ function UI:RenderOrders(p)
     y = y + 16
 
     local list = ns.Orders.List(ch.c)
-    local hiddenLoss, shownLoss = 0, 0
+    local hiddenLoss, shownLoss, row = 0, 0, 0
     for _, e in ipairs(list) do
       if e.verdict == "loss" and shownLoss >= 3 then
         hiddenLoss = hiddenLoss + 1
       else
         if e.verdict == "loss" then shownLoss = shownLoss + 1 end
         local dim = e.verdict ~= "profit"
+        row = row + 1
+        Stripe(p, 0, y - 2, CW, 16, row % 2 == 0)
         local name = (dim and GREY or "") .. e.name .. (dim and "|r" or "")
         T(p, 14, y, name .. GREY .. "  " .. (e.prof or "") .. "|r", 244)
         T(p, 262, y, (dim and GREY or "") .. e.typeName .. (dim and "|r" or ""), 56)
@@ -805,18 +810,18 @@ function UI.OrderTooltip(tt, e)
   if not e.known then tt:AddLine("You don't know this recipe on this character.", 1, 0.4, 0.4, true) end
   if e.minQuality and e.minQuality > 1 then tt:AddLine("Minimum quality: " .. e.minQuality, 1, 0.8, 0.3) end
   tt:AddLine(" ")
-  tt:AddDoubleLine("Commission", ns.Money(e.tip), 0.8, 0.8, 0.8, 1, 1, 1)
-  if e.cut > 0 then tt:AddDoubleLine("Consortium cut", "-" .. ns.Money(e.cut), 0.8, 0.8, 0.8, 1, 0.5, 0.5) end
+  tt:AddDoubleLine("Commission", ns.Money(e.tip), 0.7, 0.7, 0.7, 1, 1, 1)
+  if e.cut > 0 then tt:AddDoubleLine("Consortium cut", "-" .. ns.Money(e.cut), 0.7, 0.7, 0.7, 1, 0.5, 0.5) end
   for _, r in ipairs(e.rewards or {}) do
-    tt:AddDoubleLine("Reward: " .. r.text, r.value and ns.Money(r.value) or "|cff888888no price|r", 0.8, 0.8, 0.8, 1, 1, 1)
+    tt:AddDoubleLine("Reward: " .. r.text, r.value and ns.Money(r.value) or "|cff888888no price|r", 0.7, 0.7, 0.7, 1, 1, 1)
   end
   if #(e.mats or {}) == 0 then
-    tt:AddDoubleLine("Mats", "all provided", 0.8, 0.8, 0.8, 0.5, 1, 0.5)
+    tt:AddDoubleLine("Mats", "all provided", 0.7, 0.7, 0.7, 0.5, 1, 0.5)
   end
   for _, m in ipairs(e.mats or {}) do
     local name = m.itemID and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(m.itemID) or ("item " .. tostring(m.itemID))
     tt:AddDoubleLine(string.format("%dx %s", m.qty, name), m.price and ("-" .. ns.Money(m.price * m.qty)) or "|cffffee55no price|r",
-      0.8, 0.8, 0.8, 1, 0.5, 0.5)
+      0.7, 0.7, 0.7, 1, 0.5, 0.5)
   end
   tt:AddLine(" ")
   if e.missingPrices then
@@ -892,10 +897,19 @@ function UI:RenderCashflow(p)
     end
   end)
   local filtered = f.char ~= "all" or f.src ~= "all" or f.dir ~= "all" or f.period ~= "week"
-  if filtered then
-    T(p, x + 4, y + 3, RED .. "Clear filters|r")
-    Hot(p, x, y, 84, 18, nil, function() f.period, f.char, f.src, f.dir = "week", "all", "all", "all"; ns.Refresh() end)
+  local clear = self.clearFilters
+  if not clear then
+    clear = St.Button(p.parent, 84, "Clear filters", function()
+      local cf = ns.DB.settings.cashflow
+      cf.period, cf.char, cf.src, cf.dir = "week", "all", "all", "all"
+      ns.Refresh()
+    end)
+    clear:SetHeight(18)
+    self.clearFilters = clear
   end
+  clear:ClearAllPoints()
+  clear:SetPoint("TOPLEFT", x, -y)
+  clear:SetShown(filtered)
   y = y + 28
 
   -- matching ledger entries (newest first)
@@ -972,8 +986,9 @@ function UI:RenderCashflow(p)
     T(p, 440, y, GREY .. "Spent|r", 100, "RIGHT"); T(p, 550, y, GREY .. "Net|r", 100, "RIGHT")
     T(p, 660, y, GREY .. "From weeklies|r", 120, "RIGHT")
     y = y + 18
-    for _, e in ipairs(chars) do
+    for i, e in ipairs(chars) do
       local c = DB.chars[e.key]
+      Stripe(p, 0, y - 2, CW, 18, i % 2 == 0)
       T(p, 10, y, ns.ColorName(e.key, c), 200)
       T(p, 330, y, ns.Money(e.i), 100, "RIGHT")
       T(p, 440, y, ns.Money(e.o), 100, "RIGHT")
@@ -1001,8 +1016,9 @@ function UI:RenderCashflow(p)
       nets[s] = { i = i, o = o }
       maxNet = math.max(maxNet, math.abs(i - o))
     end
-    for _, s in ipairs(stamps) do
+    for row, s in ipairs(stamps) do
       local n = nets[s]
+      Stripe(p, 0, y - 2, CW, 18, row % 2 == 0)
       local wnet = n.i - n.o
       T(p, 10, y, "Week ending " .. date("%d %b %Y", s), 160)
       R(p, 180, y, math.floor(400 * math.abs(wnet) / maxNet), 12, wnet >= 0 and 0.3 or 0.9, wnet >= 0 and 0.8 or 0.3, 0.3, 0.8)
@@ -1040,9 +1056,7 @@ end
 -- text are drawn every refresh from a layout list.
 ------------------------------------------------------------------------
 local function MakeEdit(parent, w, onSave)
-  local e = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
-  e:SetSize(w, 18)
-  e:SetAutoFocus(false)
+  local e = St.EditBox(parent, w)
   e:SetNumeric(true)
   e:SetMaxLetters(7)
   local function save(self)
@@ -1053,7 +1067,7 @@ local function MakeEdit(parent, w, onSave)
   end
   e:SetScript("OnEnterPressed", save)
   e:SetScript("OnEscapePressed", function(self) self:ClearFocus(); ns.Refresh() end)
-  e:SetScript("OnEditFocusLost", function(self)
+  e:HookScript("OnEditFocusLost", function(self)
     local v = tonumber(self:GetText())
     if v then onSave(v) end
   end)
@@ -1079,6 +1093,7 @@ StaticPopupDialogs["GOLDCIRCUIT_FORGET_TRAVEL"] = {
 
 -- Setup is split into sub-tabs ("pages"); each widget belongs to one.
 local SETUP_PAGES = { "Activities", "Windows", "World quests & travel", "Crafting orders" }
+local PRICE_SOURCES = { auto = "Auto", tsm = "TradeSkillMaster", auctionator = "Auctionator" }
 local SETUP_TOP = 36 -- first line below the sub-tab bar
 
 function UI:SetupPage()
@@ -1110,9 +1125,8 @@ function UI:BuildSetupWidgets(panel)
   end
   -- tip: a short explanation shown when hovering the label
   local function Check(x, yy, label, get, set, tip)
-    local cb = Own(CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate"))
-    cb:SetSize(22, 22)
-    cb:SetPoint("TOPLEFT", x, -(yy - 3))
+    local cb = Own(St.Checkbox(panel))
+    cb:SetPoint("TOPLEFT", x + 4, -(yy + 1))
     cb:SetScript("OnClick", function(self) set(self:GetChecked() and true or false); ns.Refresh() end)
     cb.get = get
     checks[#checks + 1] = cb
@@ -1338,13 +1352,17 @@ function UI:BuildSetupWidgets(panel)
   local ord = DB.settings.orders
   Row("Minimum profit per order (gold)", 50, function() return ord.minProfit or 0 end, function(v) ord.minProfit = v end)
   Text(14, y + 3, "Reagent prices from")
-  local order = { "auto", "tsm", "auctionator" }
-  self.priceSourceButton = Btn(330, y, 140, "", function()
-    for i, k in ipairs(order) do
-      if k == (ord.priceSource or "auto") then ord.priceSource = order[i % #order + 1]; break end
-    end
-    ns.Refresh()
-  end, "Click to switch: Auto (TSM if loaded, else Auctionator), TradeSkillMaster or Auctionator.")
+  local src = Own(St.Dropdown(panel, 140, function(b)
+    St.Menu(b, function(_, root)
+      for _, k in ipairs({ "auto", "tsm", "auctionator" }) do
+        root:CreateRadio(PRICE_SOURCES[k], function() return (ord.priceSource or "auto") == k end,
+          function() ord.priceSource = k; ns.Refresh() end)
+      end
+    end)
+  end))
+  src:SetPoint("TOPLEFT", 330, -y)
+  Tip(src, "Auto uses TradeSkillMaster if it's loaded, else Auctionator.")
+  self.priceSourceButton = src
   Text(480, y + 3, function()
     local using = ns.Prices.Source()
     return using and (GREY .. "using " .. using .. "|r") or (RED .. "no price addon loaded|r")
@@ -1378,8 +1396,7 @@ function UI:RenderSetup(p)
     cb:SetChecked(cb.get() and true or false)
     if cb.enabled then cb:SetEnabled(cb.enabled() and true or false) end
   end
-  local names = { auto = "Auto", tsm = "TradeSkillMaster", auctionator = "Auctionator" }
-  self.priceSourceButton:SetText(names[ns.DB.settings.orders.priceSource or "auto"] or "Auto")
+  self.priceSourceButton.text:SetText(PRICE_SOURCES[ns.DB.settings.orders.priceSource or "auto"] or PRICE_SOURCES.auto)
   return h + 32
 end
 
@@ -1720,16 +1737,16 @@ function UI:ShowSummaryTooltip(owner)
   GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
   GameTooltip:AddLine("Gold Circuit", 1, 0.82, 0)
   local r = ns.BuildRoute(ns.charKey)
-  GameTooltip:AddDoubleLine("This character left", ns.Money(r.gold), 0.8, 0.8, 0.8, 1, 1, 1)
+  GameTooltip:AddDoubleLine("This character left", ns.Money(r.gold), 0.7, 0.7, 0.7, 1, 1, 1)
   local total, chars = 0, 0
   for _, q in ipairs(ns.AltQueue()) do total = total + q.gold; if q.gold > 0 then chars = chars + 1 end end
-  GameTooltip:AddDoubleLine("Army left (" .. chars .. " alts)", ns.Money(total), 0.8, 0.8, 0.8, 1, 1, 1)
-  GameTooltip:AddDoubleLine("Reset in", ResetIn(r.char), 0.8, 0.8, 0.8, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Army left (" .. chars .. " alts)", ns.Money(total), 0.7, 0.7, 0.7, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Reset in", ResetIn(r.char), 0.7, 0.7, 0.7, 1, 1, 1)
   GameTooltip:AddLine(" ")
   local n, g = ns.WQ.Remaining(ns.GetChar())
-  GameTooltip:AddDoubleLine("Gold world quests open", #n .. " · " .. ns.Money(g), 0.8, 0.8, 0.8, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Gold world quests open", #n .. " · " .. ns.Money(g), 0.7, 0.7, 0.7, 1, 1, 1)
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine("Left-click: dashboard   Right-click: compact tracker", 0.6, 0.6, 0.6)
+  GameTooltip:AddLine("Left-click: dashboard · Right-click: compact tracker", 0.6, 0.6, 0.6)
   GameTooltip:AddLine("Shift-click: world quest tracker", 0.6, 0.6, 0.6)
   GameTooltip:Show()
 end
