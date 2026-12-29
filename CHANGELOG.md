@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 ### Changes
 - World Quest Tracker: quests in another area now show a distance too: how far you fly to the portal plus from its exit to the quest (a teleport or hearthstone counts from where it lands). It's shown in grey, follows the same route as the directions, and the tooltip says which portal or teleport it goes through. Sorting by distance puts them after the quests you can fly straight to.
