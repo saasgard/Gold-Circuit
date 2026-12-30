@@ -178,7 +178,7 @@ function UI.ActivityMenu(owner, key, a)
     end
     if key == ns.charKey and a.kind ~= "crafting" and a.key ~= "special" then
       root:CreateDivider()
-      root:CreateButton("Directions", function() ns.Pickups.Navigate(a) end)
+      root:CreateButton(ns.UnlockState(a) and "Directions" or "Unlock guide", function() ns.Pickups.Navigate(a) end)
     end
     root:CreateDivider()
     root:CreateButton("|cff888888Stop tracking " .. a.name .. "|r", function() ns.ActSet(a).enabled = false; ns.Refresh() end)
@@ -364,6 +364,7 @@ end
 function UI:UpdateAll()
   self:UpdateMini()
   if ns.WQWindow then ns.WQWindow:Update() end
+  self:FollowUnlockGuide()
   self:UpdateLists() -- learned travel / quest IDs windows, while open
   if self.miniButton then
     St.SetActive(self.miniButton, ns.DB.settings.mini.shown)
@@ -462,6 +463,9 @@ function UI:RenderRoute(p)
         if s.isWQGroup then UI.WQGroupTooltip(tt, s); return end
         tt:AddLine(a.name, 1, 0.82, 0)
         if a.desc then tt:AddLine(a.desc, 1, 1, 1, true) end
+        if a.unlock and not s.inLog and s.done == 0 and not ns.UnlockState(a) then
+          tt:AddLine("Not unlocked yet: " .. a.unlock .. (a.unlockPerChar and "" or " (once per Warband)") .. ". Click for the unlock guide.", 1, 0.6, 0.3, true)
+        end
         tt:AddDoubleLine("Zone", ns.ZoneFor(a), 0.7, 0.7, 0.7, 1, 1, 1)
         if s.pickup and not s.inLog then
           local pk = s.pickup
@@ -1178,7 +1182,14 @@ function UI:BuildSetupWidgets(panel)
     Text(34, y + 3, function() return a.name .. (a.minLevel and (GREY .. "  " .. a.minLevel .. "+|r") or "") end, 250, function(tt)
       tt:AddLine(a.name, 1, 0.82, 0)
       if a.desc then tt:AddLine(a.desc, 1, 1, 1, true) end
-      if a.minLevel then tt:AddLine("Needs level " .. a.minLevel .. ".", 1, 0.6, 0.3) end
+      -- only what's still missing; green once everything is met
+      if a.unlock or a.minLevel then
+        local open = ns.UnlockState(a)
+        local low = a.minLevel and (ns.GetChar().level or 0) < a.minLevel
+        if not open then tt:AddLine("Unlock first: " .. a.unlock .. (a.unlockPerChar and "" or " (once per Warband)") .. ". See Unlock guide below.", 1, 0.6, 0.3, true) end
+        if low then tt:AddLine("Needs level " .. a.minLevel .. " (this character is " .. (ns.GetChar().level or "?") .. ").", 1, 0.6, 0.3) end
+        if open and not low then tt:AddLine("Unlocked", 0.2, 1, 0.4) end
+      end
       tt:AddLine(" ")
       if a.patterns and #a.patterns > 0 then tt:AddLine("Matches quests named: " .. table.concat(a.patterns, ", "), 0.8, 0.8, 0.8, true) end
       local n = 0
@@ -1219,6 +1230,8 @@ function UI:BuildSetupWidgets(panel)
     y = y + 24
   end
   y = y + 4
+  Btn(510, y, 156, "Unlock guide", function() UI:ToggleUnlockList(true) end,
+    "The quests that unlock weeklies, step by step, with directions to the next one. Also /gc unlocks.")
   -- under the Use avg / Forget IDs columns, as wide as both
   Btn(676, y, 156, "Show quest IDs", function() UI:ToggleQuestList(true) end,
     "Every learned quest ID per activity, with a Remove button for one matched to the wrong activity (and Restore to undo it). Also /gc ids.")
@@ -1304,23 +1317,6 @@ function UI:BuildSetupWidgets(panel)
     "Unskip every world quest you skipped. Skip one by right-clicking it in the World Quest Tracker.")
   y = y + 24
   Text(14, y + 3, GREY .. "Coiled Isle quests need level 90, the rest 80.  Zone missing? Stand in it and type /gc wqhere.|r", CW - 20)
-  y = y + 20
-
-  -- Events
-  y = y + 6
-  Hdr("Events", "Aqir")
-  local aqir = ns.ACT_BY_KEY.aqir
-  Row("Remind me before it starts (minutes, 0 = off)", 34, function() return ns.ActSet(aqir).remind or 0 end,
-    function(v) ns.ActSet(aqir).remind = math.max(0, math.min(60, v)) end, "only while Aqir is ticked in Activities and not done this week")
-  Check(6, y, "Play a sound with the reminder", function() return DB.settings.remindSound end, function(v) DB.settings.remindSound = v end)
-  y = y + 26
-  Text(14, y + 3, function()
-    if not C_EventScheduler then return GREY .. "The map's Events tab isn't available on this client; the addon uses its own checks.|r" end
-    local sc = ns.WQ.SchedFor(aqir)
-    return GREY .. (sc and "Running / next start / reward claimed come from the map's Events tab." or
-      "Waiting for the map's Events tab to list Aqir (it lists events on the continent you're on).") ..
-      "  Game reminders are set on the map's Events tab itself.|r"
-  end, CW - 20)
   y = y + 20
 
   -- Navigation
@@ -1725,8 +1721,10 @@ function UI.StepTooltip(tt, st)
     tt:AddLine("Pick up at " .. (st.pickup.label or st.pickup.zone or "?"), 1, 1, 1)
   end
   tt:AddDoubleLine("Estimated gold", ns.Money(st.gold), 0.7, 0.7, 0.7, 1, 1, 1)
+  local locked = st.a and not st.inLog and not ns.UnlockState(st.a)
+  if locked then tt:AddLine("Not unlocked yet", 1, 0.6, 0.3) end
   tt:AddLine(" ")
-  tt:AddLine(st.inLog and "Click: track it" or "Click: directions", 0.6, 0.6, 0.6)
+  tt:AddLine(st.inLog and "Click: track it" or locked and "Click: unlock guide" or "Click: directions", 0.6, 0.6, 0.6)
   tt:AddLine("Right-click: mark done and more", 0.6, 0.6, 0.6)
 end
 
@@ -1842,7 +1840,7 @@ local function ListRow(f, i)
   r.button:SetPoint("RIGHT", -4, 0)
   r.note = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   r.note:SetPoint("RIGHT", -76, 0)
-  r.note:SetWidth(130)
+  r.note:SetWidth(f.spec.noteW or 130)
   r.note:SetJustifyH("RIGHT")
   r.note:SetWordWrap(false)
   r.label = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1860,27 +1858,28 @@ end
 function UI:CreateList(spec)
   local f = self.lists[spec.name]
   if f then return f end
-  f = St.MovableWindow({
-    name = spec.name, title = spec.title, w = LW_W, h = 120,
+  local _, title
+  f, _, title = St.MovableWindow({
+    name = spec.name, title = spec.title, w = spec.w or LW_W, h = 120,
     strata = "DIALOG", -- above the dashboard (opened from its Setup tab)
     posTable = ns.DB.settings, posKey = spec.posKey, default = { "CENTER", "CENTER", 0, 60 },
     escape = true,
   })
   self.lists[spec.name] = f
-  f.spec = spec
+  f.spec, f.title = spec, title
 
   local scroll = CreateFrame("ScrollFrame", nil, f)
   scroll:SetPoint("TOPLEFT", 8, -(St.TITLE_H + 6))
-  scroll:SetPoint("BOTTOMRIGHT", -24, 26)
+  scroll:SetPoint("BOTTOMRIGHT", -24, 26 + (spec.foot or 0))
   local content = CreateFrame("Frame", nil, scroll)
-  content:SetSize(LW_W - 32, 10)
+  content:SetSize((spec.w or LW_W) - 32, 10)
   scroll:SetScrollChild(content)
   f.content = content
   f.bar = St.ScrollBar(f, scroll)
 
   local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("BOTTOMLEFT", 10, 8)
-  hint:SetWidth(LW_W - 20)
+  hint:SetWidth((spec.w or LW_W) - 20)
   hint:SetJustifyH("LEFT")
   hint:SetWordWrap(false)
   hint:SetText(spec.hint or "")
@@ -1893,7 +1892,7 @@ function UI:UpdateList(spec)
   local f = self.lists[spec.name]
   if not (f and f:IsShown()) then return end
   local items = spec.build()
-  local y, w, stripe = 0, LW_W - 32, 0
+  local y, w, stripe = 0, (spec.w or LW_W) - 32, 0
   local sr, sg, sb, sa = St.SectionColors()
   for i, e in ipairs(items) do
     local r = ListRow(f, i)
@@ -1906,6 +1905,18 @@ function UI:UpdateList(spec)
     r.hl:SetShown(entry ~= nil and (entry.onClick ~= nil or entry.tooltip ~= nil))
     r.button:SetShown(entry ~= nil and entry.button ~= nil)
     r.button:SetText(entry and entry.button or "")
+    -- a line without note uses the whole row, next to its button if any;
+    -- wrap: as many lines as it needs
+    r.label:ClearAllPoints()
+    r.label:SetPoint("LEFT", 8, 0)
+    r.label:SetWordWrap(e.wrap and true or false)
+    r.note:SetPoint("RIGHT", spec.compact and -6 or -76, 0) -- compact: not above the buttons
+    if e.wrap then r.label:SetWidth(w - 14 - (e.button and 76 or 0))
+    else
+      r.label:SetWidth(0)
+      if e.empty then r.label:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+      else r.label:SetPoint("RIGHT", r.note, "LEFT", -6, 0) end
+    end
     r.edge:SetShown(e.header ~= nil)
     if e.header then
       stripe = 0
@@ -1923,11 +1934,14 @@ function UI:UpdateList(spec)
       r.note:SetText(e.note or "")
     end
     r:Show()
-    y = y + LW_ROW
+    local h = e.wrap and math.max(LW_ROW, math.ceil(r.label:GetStringHeight() or 0) + 8) or LW_ROW
+    r:SetHeight(h)
+    y = y + h
   end
   for i = #items + 1, #f.rows do f.rows[i]:Hide(); f.rows[i].entry = nil end
   f.content:SetHeight(math.max(10, y))
-  f:SetHeight(math.min(y, LW_VIEW) + St.TITLE_H + 6 + 30)
+  f:SetHeight(math.min(y, LW_VIEW) + St.TITLE_H + 6 + 30 + (spec.foot or 0))
+  if spec.after then spec.after(f) end
   C_Timer.After(0, f.bar.Update)
 end
 
@@ -2065,3 +2079,233 @@ local QUEST_LIST = {
 }
 
 function UI:ToggleQuestList(force) self:ToggleList(QUEST_LIST, force) end
+
+------------------------------------------------------------------------
+-- Unlock guide: the quests that unlock weeklies, step by step, with
+-- directions to the next one (/gc unlocks, Setup > Activities > Unlock
+-- guide, right-click on a weekly that isn't unlocked).
+------------------------------------------------------------------------
+-- A tick at the bottom of a list window.
+local function Tick(f, x, label, tip, set)
+  local cb = St.Checkbox(f)
+  cb:SetPoint("BOTTOMLEFT", x, 28)
+  cb:SetScript("OnClick", function(b) set(b:GetChecked() and true or false) end)
+  cb:HookScript("OnEnter", function(b)
+    GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(label, 1, 0.82, 0)
+    GameTooltip:AddLine(tip, 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  cb:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  local text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  text:SetPoint("LEFT", cb, "RIGHT", 6, 0)
+  text:SetText(label)
+  return cb
+end
+
+-- Unlock list and guide by this character's quests alone (saved per
+-- character): to do a chain again on one that hasn't.
+-- (a: and always for a chain every character has to do)
+local function Own(a) return (a and a.unlockPerChar) or ns.GetChar().unlockOwn or false end
+
+-- What the first quest needs: orange when this character's level is too low.
+local function NeedsText(a)
+  local low = (ns.GetChar().level or 0) < (a.unlockLevel or 0)
+  return (low and "|cffff994d" or GREY) .. "Needs: " .. a.unlockNeeds .. "|r"
+end
+
+local UNLOCK_LIST = {
+  name = "GoldCircuitUnlockFrame", title = "Unlock guide", posKey = "unlockListPos",
+  w = 580, noteW = 75, -- room for the quest, who starts it and where
+  foot = 20, -- the tick, above the hint
+  hint = "Go opens the step-by-step guide for that chain.",
+  build = function()
+    local items = {}
+    if ns.unlockPreview then items[#items + 1] = { empty = "Preview: every quest shows as not done. /gc unlocks preview turns it off." } end
+    for _, a in ipairs(ns.ACTIVITIES) do
+      if a.unlockSteps then
+        local unlocked, nextUp = ns.UnlockState(a, Own(a))
+        items[#items + 1] = { header = a.name,
+          note = unlocked and (GREEN .. (Own(a) and "done|r" or "unlocked|r")) or string.format("%d/%d", nextUp - 1, #ns.UnlockSteps(a, Own(a))) }
+        if not unlocked and a.unlockNeeds then items[#items + 1] = { empty = NeedsText(a) } end
+        for i, st in ipairs(ns.UnlockSteps(a, Own(a))) do
+          local done = not ns.unlockPreview and ns.UnlockQuestDone(st.id, Own(a))
+          local isNext = i == nextUp
+          local onIt = isNext and C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(st.id)
+          local title = ns.UnlockTitle(st)
+          local place = st.who and (st.who .. ", " .. st.zone) or st.zone
+          local go = isNext and function() UI:OpenUnlockGuide(a, true) end or nil
+          items[#items + 1] = {
+            label = i .. ". " .. (isNext and title or (GREY .. title .. "|r")) .. (isNext and (GREY .. "  " .. place .. "|r") or ""),
+            note = done and (GREEN .. "done|r") or onIt and (YELLOW .. "in quest log|r") or isNext and (YELLOW .. "next|r")
+              or (unlocked or i < nextUp) and "not needed" or "later",
+            button = go and "Go" or nil, onButton = go, onClick = go,
+            tooltip = function(tt)
+              tt:AddLine(title, 1, 0.82, 0)
+              tt:AddDoubleLine("Quest ID", st.id, 0.7, 0.7, 0.7, 1, 1, 1)
+              if st.who then tt:AddDoubleLine("Starts at", st.who, 0.7, 0.7, 0.7, 1, 1, 1) end
+              tt:AddDoubleLine("Where", st.zone .. (st.at and string.format(" (%.0f, %.0f)", st.at[2] * 100, st.at[3] * 100) or ""), 0.7, 0.7, 0.7, 1, 1, 1)
+              if st.accept then tt:AddLine("Accepting it is enough.", 0.6, 0.6, 0.6) end
+              if go then tt:AddLine("Click: open its step-by-step guide", 0.6, 0.6, 0.6) end
+            end,
+          }
+        end
+      end
+    end
+    return items
+  end,
+  after = function(f)
+    f.own = f.own or Tick(f, 10, "This character only",
+      "Counts only what this character has done, not your Warband, so you can do the quests here too. The game may not offer all of them again.",
+      function(v) ns.GetChar().unlockOwn = v or nil; UI:UpdateLists() end)
+    f.own:SetChecked(Own())
+  end,
+}
+
+function UI:ToggleUnlockList(force) self:ToggleList(UNLOCK_LIST, force) end
+
+------------------------------------------------------------------------
+-- One unlock chain, step by step: what to do on the current quest (the
+-- game's own objectives once you have it), with directions. While it's
+-- open it follows along: tracks the quest when you accept it, and points
+-- to the next one when you turn it in.
+------------------------------------------------------------------------
+local guide -- { a = activity, view = step looked at (nil = current), at = "questID:phase" last seen }
+
+local function OnQuest(st) return C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(st.id) or false end
+
+local function Spot(who, zone, at)
+  if not at then return who .. "  " .. GREY .. zone .. ", where you turned in the last quest|r" end
+  return string.format("%s  %s%s (%.0f, %.0f)|r", who, GREY, zone, at[2] * 100, at[3] * 100)
+end
+
+-- Only the step you're on: who to talk to, then (once you have the quest)
+-- what to do. Back / Next look at the other steps.
+local GUIDE_LIST = {
+  name = "GoldCircuitUnlockGuideFrame", title = "Unlock guide", posKey = "unlockGuidePos",
+  w = 330, noteW = 40, compact = true,
+  foot = 20, -- the auto-accept / turn-in ticks, above the buttons
+  build = function()
+    local items = {}
+    if not guide then return items end
+    local a = guide.a
+    local steps = ns.UnlockSteps(a, Own(a))
+    local unlocked, cur = ns.UnlockState(a, Own(a))
+    local show = guide.view or cur
+    local st = show and steps[show]
+    if not st then
+      items[1] = { label = GREEN .. (Own(a) and "All done on this character.|r" or "Unlocked for your Warband.|r"), wrap = true }
+      return items
+    end
+    local onIt = OnQuest(st)
+    local done = not ns.unlockPreview and ns.UnlockQuestDone(st.id, Own(a))
+    items[1] = { header = ns.UnlockTitle(st), note = (done and GREEN or GREY) .. show .. "/" .. #steps .. "|r" }
+    local browsing = guide.view or ns.unlockPreview -- looking ahead: show everything
+    if show == 1 and not unlocked and not onIt and a.unlockNeeds then items[#items + 1] = { empty = NeedsText(a), wrap = true } end
+    if not unlocked and show <= #a.unlockSteps and ns.UnlockCanSkip(a) then
+      local g = steps[1]
+      items[#items + 1] = { label = "Done on another character: " .. g.who .. " can skip it for you.", wrap = true,
+        button = onIt and "Go" or nil, onButton = function() ns.Pickups.NavigateSpot(a, { g.who, g.zone, g.at }) end }
+    end
+    if not onIt then
+      items[#items + 1] = { label = "Get it from " .. Spot(st.who, st.zone, st.at), wrap = true,
+        button = st.at and "Go" or nil, onButton = function() ns.Pickups.NavigateUnlock(a, st) end }
+      for _, o in ipairs(steps) do
+        if o ~= st and st.group and o.group == st.group and not OnQuest(o) and (ns.unlockPreview or not ns.UnlockQuestDone(o.id, Own(a))) then
+          items[#items + 1] = { label = "Take " .. ns.UnlockTitle(o) .. " too, any order works.", wrap = true }
+        end
+      end
+      if st.accept then items[#items + 1] = { label = "Accepting it is enough.", wrap = true } end
+    end
+    if onIt or browsing then
+      items[#items + 1] = { label = st.text, wrap = true, button = onIt and "Track" or nil,
+        onButton = function() ns.Pickups.NavigateUnlock(a, st) end }
+    end
+    if onIt then
+      local ok, objs = pcall(C_QuestLog.GetQuestObjectives, st.id)
+      for _, o in ipairs(ok and type(objs) == "table" and objs or {}) do
+        if o.text and o.text ~= "" then
+          items[#items + 1] = { label = (o.finished and GREEN or "|cffffffff") .. "- " .. o.text .. "|r", wrap = true }
+        end
+      end
+      if C_QuestLog.ReadyForTurnIn and C_QuestLog.ReadyForTurnIn(st.id) then
+        items[#items + 1] = { label = GREEN .. "Done: turn it in.|r", wrap = true }
+      end
+    end
+    if onIt or browsing then
+      for _, sp in ipairs(st.spots or {}) do
+        items[#items + 1] = { label = Spot(sp[1], sp[2], sp[3]), wrap = true, button = "Go",
+          onButton = function() ns.Pickups.NavigateSpot(a, sp) end }
+      end
+    end
+    return items
+  end,
+  after = function(f)
+    if not guide then return end
+    local n = #ns.UnlockSteps(guide.a, Own(guide.a))
+    local _, cur = ns.UnlockState(guide.a, Own(guide.a))
+    local function At() return guide.view or cur or n + 1 end
+    local function To(i) guide.view = i ~= cur and i <= n and i or nil; UI:UpdateLists() end
+    if not f.back then
+      f.back = St.Button(f, 60, "Back", function() f.go(-1) end)
+      f.back:SetPoint("BOTTOMLEFT", 8, 6)
+      f.all = St.Button(f, 80, "Show all", function() UI:ToggleList(UI.guideSpec, false); UI:ToggleUnlockList(true) end)
+      f.all:SetPoint("BOTTOM", 0, 6)
+      f.next = St.Button(f, 60, "Next", function() f.go(1) end)
+      f.next:SetPoint("BOTTOMRIGHT", -8, 6)
+      for _, b in ipairs({ f.back, f.all, f.next }) do b:SetHeight(16) end
+      local only = " Only this guide's quests, while this window is open. Hold Shift to do it yourself."
+      f.accept = Tick(f, 10, "Auto-accept", "Accepts a quest when you talk to whoever offers it." .. only,
+        function(v) ns.DB.settings.unlockAccept = v end)
+      f.turnIn = Tick(f, 165, "Auto turn-in", "Turns a finished quest in when you talk to whoever takes it, unless you have to pick a reward or pay gold." .. only,
+        function(v) ns.DB.settings.unlockTurnIn = v end)
+    end
+    f.go = function(d) To(At() + d) end
+    f.accept:SetChecked(ns.DB.settings.unlockAccept and true or false)
+    f.turnIn:SetChecked(ns.DB.settings.unlockTurnIn and true or false)
+    f.back:SetShown(At() > 1)
+    f.next:SetShown(At() < n)
+  end,
+}
+UI.guideSpec = GUIDE_LIST
+
+-- Where the chain is now: step and whether you have the quest.
+local function GuidePlace(a)
+  local unlocked, cur = ns.UnlockState(a, Own(a))
+  if unlocked then return "unlocked" end
+  local st = ns.UnlockSteps(a, Own(a))[cur]
+  return st.id .. (OnQuest(st) and ":log" or ":start"), st
+end
+
+-- go = also start directions to the current step
+function UI:OpenUnlockGuide(a, go)
+  local at, st = GuidePlace(a)
+  guide = { a = a, at = at }
+  self:ToggleUnlockList(false)
+  self:ToggleList(GUIDE_LIST, true)
+  self.lists[GUIDE_LIST.name].title:SetText("Unlock: " .. a.name)
+  if go and st then ns.Pickups.NavigateUnlock(a, st) end
+end
+
+-- The quests to accept / turn in by themselves ({ [questID] = true }): the
+-- open guide's, when that tick (its settings key) is on.
+function UI.GuideQuests(key)
+  local f = UI.lists[GUIDE_LIST.name]
+  if not (ns.DB.settings[key] and guide and f and f:IsShown()) or ns.unlockPreview then return end
+  local ids = {}
+  for _, steps in pairs(guide.a.unlockRoutes) do
+    for _, st in ipairs(steps) do ids[st.id] = true end
+  end
+  return ids
+end
+
+-- On every refresh, while the guide is open.
+function UI:FollowUnlockGuide()
+  local f = self.lists and self.lists[GUIDE_LIST.name]
+  if not (guide and f and f:IsShown()) or ns.unlockPreview then return end
+  local at, st = GuidePlace(guide.a)
+  if at == guide.at then return end
+  guide.at, guide.view = at, nil
+  if st then ns.Pickups.NavigateUnlock(guide.a, st)
+  else ns.Print(guide.a.name .. (Own(guide.a) and ": all unlock quests done on this character." or " is unlocked for your Warband.")) end
+end

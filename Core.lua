@@ -104,7 +104,8 @@ local DEFAULTS = {
   blocked = {},    -- [questID] = true (forgotten / never re-learn)
   removedIDs = {}, -- [questID] = { act, title }: removed in the Learned quest IDs window (can be restored)
   zones = {},      -- [actKey] = learned zone name
-  learned = {},    -- [actKey] = { cS, cN, qS, qN } (cache/quest gold averages)
+  learned = {},    -- [actKey] = { cS, cN, qS, qN, bS, bN } (cache/quest/event bag gold averages)
+  weeklyXP = {},   -- [actKey] = { { xp, max (XP for that level), level, wm (War Mode %), t } }, newest first
   history = {},    -- [weekResetStamp] = { [charKey] = { i = in, o = out } }
   warband = 0,
   wq = {},           -- [questID] = { title, zone, map, gold, expires } shared across chars
@@ -319,6 +320,15 @@ function ns.ActivityForCache(itemName)
   for _, a in ipairs(ns.ACTIVITIES) do
     for _, cn in ipairs(a.caches or {}) do
       if ln:find(lower(cn), 1, true) then return a end
+    end
+  end
+end
+
+-- A smaller bag from one of an activity's events (a.bags), by exact name.
+function ns.ActivityForBag(itemID, itemName)
+  for _, a in ipairs(ns.ACTIVITIES) do
+    for id, name in pairs(a.bags or {}) do
+      if id == itemID or name == itemName then return a end
     end
   end
 end
@@ -597,6 +607,8 @@ local function Apply(c, e, sign)
       L.cS = L.cS + amt; L.cN = L.cN + sign
     elseif e.s == "Quest" or e.s == "World Quest" then
       L.qS = L.qS + amt; L.qN = L.qN + sign
+    elseif e.s == "Container" then -- a bag from one of its events
+      L.bS = (L.bS or 0) + amt; L.bN = (L.bN or 0) + sign
     end
   end
   if e.s == "Crafting Order" and e.a > 0 then
@@ -657,8 +669,11 @@ local function OnUseContainerItem(bag, slot)
   local a = ns.ActivityForCacheID(info.itemID) or ns.ActivityForCache(name)
   if a then
     ns.PushContext(a.cacheSource or "Weekly Cache", name, a.key, 10, true)
-  elseif IsGenericContainer(name) then
-    ns.PushContext("Container", name, nil, 10, true)
+    return
+  end
+  local bag = ns.ActivityForBag(info.itemID, name)
+  if bag or IsGenericContainer(name) then
+    ns.PushContext("Container", name, bag and bag.key, 10, true)
   end
 end
 
@@ -805,34 +820,6 @@ function handlers.ADDON_LOADED(name)
   end
   -- one-time updates to saved settings
   DB.migrated = DB.migrated or {}
-  if not DB.migrated.aqirPatterns then
-    local ids = DB.questIDs.aqir
-    local seeded = ns.ACT_BY_KEY.aqir.ids or {}
-    for qid, title in pairs(ids or {}) do
-      local t = tostring(title):lower()
-      if not seeded[qid] and not (t:find("aqir invasion", 1, true) or t:find("aqir assault", 1, true)) then
-        ids[qid] = nil
-      end
-    end
-    for _, c in pairs(DB.chars) do
-      if c.inLog then c.inLog.aqir = nil end
-      if c.inLogQid then c.inLogQid.aqir = nil end
-    end
-    DB.migrated.aqirPatterns = true
-  end
-  if not DB.migrated.aqirPickup then
-    if DB.pickups then DB.pickups.aqir = nil end -- was the story quest giver
-    DB.migrated.aqirPickup = true
-  end
-  if not DB.migrated.aqirOff then
-    local s = DB.settings.act.aqir
-    if s then
-      s.enabled = false               -- hourly ~1k event: off by default now
-      if not s.override then s.gold = 1000 end
-      if s.minutes == 25 then s.minutes = 15 end
-    end
-    DB.migrated.aqirOff = true
-  end
   -- bonus/hidden quests learned on a repeat run, e.g. 97316 "Reward Quest (DNT)"
   if not DB.migrated.dntQuests then
     for _, ids in pairs(DB.questIDs) do
@@ -883,7 +870,6 @@ function handlers.ADDON_LOADED(name)
     end
     DB.migrated.eventStrayQuests = true
   end
-  -- the Aqir reminder was on (5 min) by default in 0.12; it's opt-in now
   -- the Surplus Bag of Party Favors is the Runestones reward (it came along
   -- with the Soiree into the Apex Cache): move its gold to Runestones
   if not DB.migrated.surplusBag then
@@ -905,6 +891,24 @@ function handlers.ADDON_LOADED(name)
     end
     DB.migrated.surplusBag = true
   end
+  -- event bags opened before they were credited to their activity
+  if not DB.migrated.eventBagGold then
+    for _, e in ipairs(DB.ledger) do
+      local a = e.s == "Container" and not e.k and e.a > 0 and e.d and ns.ActivityForBag(nil, e.d)
+      if a then
+        e.k = a.key
+        local L = DB.learned[a.key] or { cS = 0, cN = 0, qS = 0, qN = 0 }
+        DB.learned[a.key] = L
+        L.bS, L.bN = (L.bS or 0) + e.a, (L.bN or 0) + 1
+        local c = DB.chars[e.c]
+        if c and c.weekly and c.weekReset and e.t >= c.weekReset - WEEK then
+          local w = ns.Weekly(c, a.key)
+          w.gold = (w.gold or 0) + e.a
+        end
+      end
+    end
+    DB.migrated.eventBagGold = true
+  end
   -- removed / merged activities: Soiree quest IDs join the Apex Cache,
   -- Prey Hunts and Amani Abyss are dropped
   for key, into in pairs(ns.REMOVED_ACTIVITIES) do
@@ -918,7 +922,10 @@ function handlers.ADDON_LOADED(name)
       if e.k == key then e.k = into or nil end
     end
     DB.questIDs[key], DB.settings.act[key], DB.learned[key], DB.zones[key] = nil, nil, nil, nil
-    if DB.pickups then DB.pickups[key] = nil end
+    for _, t in ipairs({ "pickups", "eventPOIs", "eventHubs", "eventSpots", "eventFlags", "eventBags" }) do
+      if DB[t] then DB[t][key] = nil end
+    end
+    for id, k in pairs(DB.eventPOIIDs or {}) do if k == key then DB.eventPOIIDs[id] = nil end end
     for _, c in pairs(DB.chars) do
       if c.weekly then c.weekly[key] = nil end
       if c.inLog then c.inLog[key] = nil end
@@ -932,11 +939,6 @@ function handlers.ADDON_LOADED(name)
   if not DB.migrated.pickupsNPC then
     DB.pickups = {}
     DB.migrated.pickupsNPC = true
-  end
-  if not DB.migrated.remindOff then
-    local s = DB.settings.act.aqir
-    if s and s.remind == 5 then s.remind = 0 end
-    DB.migrated.remindOff = true
   end
   -- event spots were taken from whichever map showed the marker first,
   -- often a neighbouring zone's edge (Skinning Den in Zul'Aman, not Harandar)
@@ -1200,13 +1202,19 @@ local function RememberTitle()
 end
 function handlers.QUEST_DETAIL()
   RememberTitle()
-  if ns.Pickups then ns.Pickups.OnNPC() end
+  if ns.Pickups then ns.Pickups.OnNPC(); ns.Pickups.AutoQuest("detail") end
 end
-handlers.QUEST_COMPLETE = RememberTitle
-handlers.QUEST_PROGRESS = RememberTitle
+function handlers.QUEST_PROGRESS()
+  RememberTitle()
+  if ns.Pickups then ns.Pickups.AutoQuest("progress") end
+end
+function handlers.QUEST_COMPLETE()
+  RememberTitle()
+  if ns.Pickups then ns.Pickups.AutoQuest("complete") end
+end
 -- an NPC's window: the weeklies it offers are picked up there
-function handlers.GOSSIP_SHOW() if ns.Pickups then ns.Pickups.OnNPC() end end
-function handlers.QUEST_GREETING() if ns.Pickups then ns.Pickups.OnNPC() end end
+function handlers.GOSSIP_SHOW() if ns.Pickups then ns.Pickups.OnNPC(); ns.Pickups.AutoQuest("gossip") end end
+function handlers.QUEST_GREETING() if ns.Pickups then ns.Pickups.OnNPC(); ns.Pickups.AutoQuest("greeting") end end
 
 -- Marks a map event done this week on the current character.
 function ns.MarkEventDone(a, why)
@@ -1280,6 +1288,19 @@ function ns.CheckEventTurnins()
   end
 end
 
+-- XP a weekly gave, with the size of the level it was gained at: XP grows
+-- with the level, its share of a level compares better.
+function ns.NoteWeeklyXP(a, xp)
+  local level = UnitLevel("player")
+  if not xp or xp <= 0 or level >= 90 then return end
+  if ns.WQ then ns.WQ.UpdateWarMode() end
+  local list = DB.weeklyXP[a.key] or {}
+  DB.weeklyXP[a.key] = list
+  table.insert(list, 1, { xp = xp, max = UnitXPMax and UnitXPMax("player") or nil, level = level,
+    wm = ns.GetChar().warmode or 0, t = time() })
+  while #list > 30 do table.remove(list) end
+end
+
 function handlers.QUEST_TURNED_IN(qid, xp, money)
   local title = TitleFor(qid) or (DB.wq[qid] and DB.wq[qid].title)
   -- keep the last few turn-ins for /gc events
@@ -1288,6 +1309,7 @@ function handlers.QUEST_TURNED_IN(qid, xp, money)
   table.insert(DB.recentTurnins, 1, { qid = qid, title = title, t = time(), char = ns.charKey, wq = turnedInWQ })
   while #DB.recentTurnins > 40 do table.remove(DB.recentTurnins) end
   ns.NoteTurnedIn(qid)
+  ns.NoteUnlockTurnedIn(qid)
   -- anything completed during (or just after) a live event belongs to it
   -- an event's hidden reward quest (Aqir: "Reward Quest (DNT)"): you
   -- finished a run. Only while its slot is running or just ended, in case
@@ -1345,6 +1367,7 @@ function handlers.QUEST_TURNED_IN(qid, xp, money)
   if a and a.key == "special" then DB.recentTurnins[1].saDone = true end
   if a and a.kind ~= "crafting" then
     ns.Learn(a, qid, title)
+    ns.NoteWeeklyXP(a, xp)
     local zone = GetZoneText and GetZoneText()
     if zone and zone ~= "" then DB.zones[a.key] = zone end
     local s = ns.ActSet(a)
@@ -1651,6 +1674,164 @@ local function FindAct(key)
   end
 end
 
+-- Unlock quests (a.unlockSteps), once per Warband (a.unlockPerChar: on
+-- every character). ns.unlockPreview (not
+-- saved) shows the guide as if nothing was done, to look at it on an
+-- account that has.
+local turnedIn = {} -- [questID]: this session, as the flag can land a moment later
+-- own = done by this character, not just by the Warband
+function ns.UnlockQuestDone(id, own)
+  local q = C_QuestLog
+  return turnedIn[id] or (not own and q.IsQuestFlaggedCompletedOnAccount and q.IsQuestFlaggedCompletedOnAccount(id))
+    or (q.IsQuestFlaggedCompleted and q.IsQuestFlaggedCompleted(id)) or false
+end
+
+function ns.UnlockTitle(st)
+  return C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(st.id) or st.name
+end
+
+function ns.NoteUnlockTurnedIn(id) turnedIn[id] = true end
+
+-- Where the Voidstorm rift leads this week. Val until the reset of 30
+-- December 2026 (seen in game), then Naigtal, taking turns every week;
+-- having gone through it this week settles it.
+ns.RIFT_ZONES = { [2599] = "val", [2600] = "naigtal" }
+function ns.UnlockWeekPath()
+  local since, newest, zone = ns.NextReset() - WEEK, 0, nil
+  for _, p in ipairs(DB.travel and DB.travel.portals or {}) do
+    local z = p.to and ns.RIFT_ZONES[p.to.map or 0]
+    if z and (p.t or 0) >= since and p.t > newest then newest, zone = p.t, z end
+  end
+  if zone then return zone end
+  local weeks = math.floor((ns.NextReset() - 1798603200) / 604800 + 0.5)
+  return weeks % 2 == 0 and "val" or "naigtal"
+end
+
+-- The quests of an unlock chain, in order (nil: nothing to unlock).
+function ns.UnlockSteps(a, own)
+  own = own or a.unlockPerChar
+  local routes = a.unlockRoutes
+  if not routes then return end
+  if routes.only then return routes.only end
+  local best, most = routes[ns.UnlockWeekPath()], 0
+  if ns.unlockPreview then return best end
+  for name, last in pairs(a.unlockPaths) do
+    local n = 0
+    for _, st in ipairs(last) do
+      if ns.UnlockQuestDone(st.id, own) or (C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(st.id)) then n = n + 1 end
+    end
+    if n > most then best, most = routes[name], n end
+  end
+  return best
+end
+
+-- Returns unlocked, index of the next quest (nil once unlocked).
+-- own = by this character's quests alone (the unlock list's tick)
+function ns.UnlockState(a, own)
+  own = own or a.unlockPerChar
+  local steps = ns.UnlockSteps(a, own)
+  if not steps then return true end
+  if ns.unlockPreview then return false, 1 end
+  -- a later quest done means the ones before it are done or were skipped
+  local last = 0
+  for i, st in ipairs(steps) do
+    if ns.UnlockQuestDone(st.id, own) or (st.accept and C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(st.id)) then last = i end
+  end
+  if last == #steps and last > 0 then return true end
+  if not own then
+    -- the weekly itself done before: unlocked, whatever the quests say
+    local L = DB.learned[a.key]
+    if L and ((L.cN or 0) > 0 or (L.qN or 0) > 0) then return true end
+    for id in pairs(a.ids or {}) do if ns.UnlockQuestDone(id) then return true end end
+    -- or it was offered to you (by an NPC, or on the map)
+    local pk = DB.pickups and DB.pickups[a.key]
+    if pk and pk.source ~= "hub" and pk.source ~= "builtin" then return true end
+    for _, c in pairs(DB.chars) do
+      if c.inLogQid and c.inLogQid[a.key] then return true end
+      local w = c.weekly and c.weekly[a.key]
+      if w and not w.manual and (w.done or 0) > 0 then return true end
+    end
+  end
+  if a.unlockPerChar then
+    -- this character has had the weekly
+    local c = ns.GetChar()
+    local w = c.weekly and c.weekly[a.key]
+    if (c.inLogQid and c.inLogQid[a.key]) or (w and not w.manual and (w.done or 0) > 0) then return true end
+    for id in pairs(a.ids or {}) do if ns.UnlockQuestDone(id, true) then return true end end
+  end
+  -- quests taken together can be done in any order: one still open
+  local g = last > 0 and steps[last].group
+  local open
+  for i, st in ipairs(steps) do
+    if g and st.group == g and not ns.UnlockQuestDone(st.id, own) then open = open or i end
+  end
+  return false, open or last + 1
+end
+
+-- Another character has done the chain, so its giver lets this one skip it.
+function ns.UnlockCanSkip(a)
+  if not a.unlockPerChar or ns.unlockPreview then return false end
+  for _, steps in pairs(a.unlockRoutes) do
+    if ns.UnlockQuestDone(steps[#steps].id) then return true end
+  end
+  return false
+end
+
+-- /gc unlocks check: what the game says about every unlock quest.
+local function UnlockCheck()
+  ns.Print("Unlock quests, as the game reports them for your Warband (and this character):")
+  for _, a in ipairs(ns.ACTIVITIES) do
+    if a.unlockSteps then
+      print("  " .. a.name .. ": " .. (ns.UnlockState(a) and "|cff33ff66unlocked|r" or "|cffffee55not unlocked|r"))
+      for i, st in ipairs(ns.UnlockSteps(a)) do
+        print(string.format("    %d. %d %s: %s (%s)", i, st.id, ns.UnlockTitle(st),
+          ns.UnlockQuestDone(st.id) and "|cff33ff66done|r" or "|cff888888not done|r",
+          ns.UnlockQuestDone(st.id, true) and "|cff33ff66done|r" or "|cff888888not done|r"))
+      end
+    end
+  end
+end
+
+-- /gc pouches: Field Pouches opened before 1.6.0 were logged as "Other"
+-- without a name. Income of that size is most likely one, but it's a guess:
+-- shown first, moved only when asked, and marked (e.g) so it can be undone.
+local POUCH_MIN, POUCH_MAX = 50 * 10000, 75 * 10000
+local function OldPouches(arg)
+  arg = lower(arg)
+  local undo, a = arg == "undo", ns.ACT_BY_KEY.voidassault
+  local n, sum = 0, 0
+  for _, e in ipairs(DB.ledger) do
+    local hit
+    if undo then hit = e.g == "pouch"
+    else hit = e.s == "Other" and not e.d and not e.k and e.a >= POUCH_MIN and e.a <= POUCH_MAX end
+    if hit then
+      n, sum = n + 1, sum + e.a
+      if undo or arg == "move" then
+        local from, sign = e.s, undo and -1 or 1
+        if undo then e.s, e.d, e.k, e.g = "Other", nil, nil, nil
+        else e.s, e.d, e.k, e.g = "Container", "Field Pouch", a.key, "pouch" end
+        local L = DB.learned[a.key] or { cS = 0, cN = 0, qS = 0, qN = 0 }
+        DB.learned[a.key] = L
+        L.bS, L.bN = math.max(0, (L.bS or 0) + sign * e.a), math.max(0, (L.bN or 0) + sign)
+        -- this week's totals (older weeks only keep income and spending)
+        local c = DB.chars[e.c]
+        if c and c.wIn and c.weekly and c.weekReset and e.t >= c.weekReset - WEEK then
+          c.wIn[from] = math.max(0, (c.wIn[from] or 0) - e.a)
+          c.wIn[e.s] = (c.wIn[e.s] or 0) + e.a
+          local w = ns.Weekly(c, a.key)
+          w.gold = math.max(0, (w.gold or 0) + sign * e.a)
+        end
+      end
+    end
+  end
+  if n == 0 then ns.Print(undo and "No moved pouches to put back." or "No old payouts that look like Field Pouches.") return end
+  local what = string.format("%d payouts, %s", n, ns.Money(sum))
+  if undo then ns.Print("Put back under Other: " .. what .. ".")
+  elseif arg == "move" then ns.Print("Now logged as Field Pouch (Void Assaults): " .. what .. ". Undo with /gc pouches undo.")
+  else ns.Print("Unnamed Other income of 50-75g, most likely Field Pouches: " .. what .. ". Move it to Void Assaults with /gc pouches move.") end
+  ns.Refresh()
+end
+
 local HELP = {
   "/gc — toggle the dashboard",
   "/gc mini — toggle the compact tracker",
@@ -1668,13 +1849,15 @@ local HELP = {
   "/gc travel — window with the learned hearthstone/teleports/portals, each removable (list: in chat, del <n>: remove portal link n, forget: clear all)",
   "/gc wq — list gold world quests open on this character",
   "/gc wqscan — rescan zones for world quests",
-  "/gc events [activity] — event diagnostics: the map's Events tab, markers, quests (default Aqir; e.g. /gc events abundance)",
+  "/gc events [activity] — event diagnostics: the map's Events tab, markers, quests (default Abundance; e.g. /gc events stormarion)",
   "/gc sa — Special Assignment diagnostics (rescans first)",
   "/gc pin [activity] — show the marker/pin you clicked on the map; with an activity, save it as its spot (event spot or pickup)",
   "/gc wqhere — add the zone you're standing in to the world quest scan",
+  "/gc unlocks — guide to the quests that unlock weeklies (preview: show it as if none were done, check: list them in chat)",
+  "/gc pouches — find old Field Pouch gold logged as Other (move: count it as Void Assaults, undo: put it back)",
   "/gc minimap — toggle the minimap button",
   "/gc mem — memory diagnostics (what each repeating job allocates)",
-  "Activities: apex venom harandar runestones abundance special aqir crafting stormarion",
+  "Activities: apex venom harandar runestones abundance special crafting stormarion voidassault showdown",
 }
 
 SLASH_GOLDCIRCUIT1 = "/gc"
@@ -1766,11 +1949,24 @@ local function Command(msg)
     end
   elseif cmd == "open" then
     ns.Opener:Toggle()
+  elseif cmd == "unlocks" or cmd == "unlock" then
+    a1 = lower(a1)
+    if a1 == "check" then UnlockCheck() return end
+    if a1 == "preview" then
+      ns.unlockPreview = not ns.unlockPreview or nil
+      ns.Print("Unlock guide preview " .. (ns.unlockPreview and "on: every unlock quest shows as not done (/gc unlocks preview turns it off)." or "off."))
+      ns.UI:ToggleUnlockList(true)
+      ns.Refresh()
+      return
+    end
+    ns.UI:ToggleUnlockList()
+  elseif cmd == "pouches" then
+    OldPouches(a1)
   elseif cmd == "wqwin" then
     ns.WQWindow:Toggle()
-  elseif cmd == "events" or cmd == "aqir" then
-    -- /gc aqir: the old name, still works
-    local a = cmd == "aqir" and ns.ACT_BY_KEY.aqir or (a1 and a1 ~= "" and FindAct(a1)) or ns.ACT_BY_KEY.aqir
+  elseif cmd == "events" then
+    local a = ns.ACT_BY_KEY.abundance
+    if a1 and a1 ~= "" then a = FindAct(a1) end
     if not a then ns.Print("Unknown activity: " .. tostring(a1)) return end
     ns.WQ.ReportEvent(a)
   elseif cmd == "sa" then

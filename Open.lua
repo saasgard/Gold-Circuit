@@ -50,7 +50,7 @@ function Op.Scan()
         else
           local name = info.itemName or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ("item " .. id)
           e = { itemID = id, bag = bag, slot = slot, count = info.stackCount or 1, icon = info.iconFileID,
-            name = name, quality = info.quality, act = ns.ActivityForCacheID(id) or ns.ActivityForCache(name) }
+            name = name, quality = info.quality, act = ns.ActivityForCacheID(id) or ns.ActivityForCache(name) or ns.ActivityForBag(id, name) }
           byID[id] = e
           list[#list + 1] = e
         end

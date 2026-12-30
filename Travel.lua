@@ -160,6 +160,10 @@ local BUILTIN_PORTALS = {
   { 2405, 0.5156, 0.7029, 2393, 0.3530, 0.6523 }, -- Voidstorm -> Silvermoon City
   { 2405, 0.5170, 0.7040, 2576, 0.6289, 0.7045 }, -- Voidstorm -> Harandar (same portal room; approximate until taken)
   { 2541, 0.5050, 0.8070, 2393, 0.5639, 0.7073 }, -- Arcantina -> Silvermoon City (portal next to where the key lands)
+  -- the rift in Voidstorm: Val or Naigtal by week (see RiftOpen)
+  { 2405, 0.5143, 0.7129, 2599, 0.6259, 0.1562 }, -- Voidstorm -> Val
+  { 2599, 0.6195, 0.1708, 2405, 0.5155, 0.7107 }, -- Val -> Voidstorm
+  { 2405, 0.5143, 0.7129, 2600, 0.4836, 0.8216 }, -- Voidstorm -> Naigtal (approximate until taken)
   { 84, 0.5332, 0.5432, 2537, 0.2702, 0.3913, faction = "Alliance" }, -- Stormwind -> Quel'Thalas
 }
 -- Teleport toys with a fixed destination.
@@ -172,12 +176,42 @@ local EVENT_TOYS = {
   { itemID = 266370, activity = "abundance" }, -- Dundun's Abundant Travel Method
 }
 
+-- Teleport toys that only work inside a zone, landing at its base: where,
+-- by the map you're on. Not remembered as one fixed teleport either.
+local ZONE_TOYS = {
+  { itemID = 276371, to = { -- Lightveil Recall Beacon: Umbral Base Camp
+    [2599] = { 0.5971, 0.2187 }, -- Val
+    [2600] = { 0.4836, 0.8216 }, -- Naigtal
+  } },
+}
+
 local function MapPoint(map, mx, my)
   if not (C_Map.GetWorldPosFromMapPos and CreateVector2D) then return end
   local cont, wp = C_Map.GetWorldPosFromMapPos(map, CreateVector2D(mx, my))
   if not (cont and wp) then return end
   local mi = C_Map.GetMapInfo(map)
   return { cont = cont, x = wp.x, y = wp.y, map = map, mx = mx, my = my, zone = mi and mi.name or "?" }
+end
+
+-- A link through the Voidstorm rift only works while its zone is up.
+local function RiftOpen(pt, week)
+  local z = ns.RIFT_ZONES[pt.to.map or 0] or ns.RIFT_ZONES[pt.from.map or 0]
+  return not z or z == week
+end
+
+-- Where a ZONE_TOYS toy lands from here; nil outside its zones.
+local zoneToyDest = {}
+local function ZoneToyDest(b)
+  local map = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if not map then return end
+  if not b.to[map] then
+    local mi = C_Map.GetMapInfo(map)
+    map = mi and mi.parentMapID
+  end
+  local at = map and b.to[map]
+  if not at then return end
+  zoneToyDest[map] = zoneToyDest[map] or MapPoint(map, at[1], at[2])
+  return zoneToyDest[map]
 end
 
 local builtinPortals
@@ -267,6 +301,15 @@ function Travel.Teleports()
       local spot = ns.WQ.EventSpot(ns.ACT_BY_KEY[b.activity])
       local dest = spot and spot.mx and MapPoint(spot.map, spot.mx, spot.my)
       if dest then out[#out + 1] = ToyOption(b.itemID, dest) end
+    end
+  end
+  -- toys that work only in the zone you're in
+  for _, b in ipairs(ZONE_TOYS) do
+    local dest = ZoneToyDest(b)
+    if dest and OwnsItem(b.itemID) then
+      local t = ToyOption(b.itemID, dest)
+      t.noLoad = true -- same zone: no loading screen
+      out[#out + 1] = t
     end
   end
   return out
@@ -466,13 +509,15 @@ local function GroupMage()
   return false
 end
 
--- Was this jump one of the EVENT_TOYS?
+-- Was this jump one of the EVENT_TOYS or ZONE_TOYS?
 local function EventToyJump(from)
-  for _, b in ipairs(EVENT_TOYS) do
-    if lastItem and lastItem.id == b.itemID and lastItem.t >= from.t - 20 then return true end
-    local sid = C_Item and C_Item.GetItemSpell and select(2, C_Item.GetItemSpell(b.itemID))
-    for _, cst in ipairs(casts) do
-      if cst.spellID == sid and cst.t >= from.t - 1.5 and cst.t <= from.t + 4 then return true end
+  for _, list in ipairs({ EVENT_TOYS, ZONE_TOYS }) do
+    for _, b in ipairs(list) do
+      if lastItem and lastItem.id == b.itemID and lastItem.t >= from.t - 20 then return true end
+      local sid = C_Item and C_Item.GetItemSpell and select(2, C_Item.GetItemSpell(b.itemID))
+      for _, cst in ipairs(casts) do
+        if cst.spellID == sid and cst.t >= from.t - 1.5 and cst.t <= from.t + 4 then return true end
+      end
     end
   end
   return false
@@ -775,12 +820,16 @@ end
 ------------------------------------------------------------------------
 -- Planner (Dijkstra over a handful of nodes)
 ------------------------------------------------------------------------
+local GROUND_SPEED = 14 -- yards/second on a ground mount
+local groundCont -- the continent you're on, while you can't fly there (Val / Naigtal)
 local function FlyCost(a, b)
   local d = Dist(a, b)
   if not d then return end
   if d < 15 then return 0, d end
   local s = S()
-  return (s.overhead or 5) + d / math.max(1, s.speed or 50), d
+  local speed = math.max(1, s.speed or 50)
+  if groundCont and a.cont == groundCont then speed = math.min(speed, GROUND_SPEED) end
+  return (s.overhead or 5) + d / speed, d
 end
 
 local nodeP, nodeK, nodeR, nodeDist, nodePrev, nodeDone = {}, {}, {}, {}, {}, {}
@@ -795,6 +844,8 @@ local function Search(start, goal, cooling)
   local s = S()
   local load = s.loading or 15
   local penalty = s.minSaving or 20
+  groundCont = ns.RIFT_ZONES[start.map or 0] and IsFlyableArea and not IsFlyableArea()
+    and not (IsAdvancedFlyableArea and IsAdvancedFlyableArea()) and start.cont or nil
 
   -- Nodes live in reused arrays (this runs every second while you have
   -- directions): position, kind and the teleport / portal behind it.
@@ -810,9 +861,12 @@ local function Search(start, goal, cooling)
   -- learned portals, plus the built-in ones you haven't taken yourself
   -- (entrance node, then its exit node)
   local learned = D().portals
-  for _, pt in ipairs(learned) do node(pt.from, "portalIn", pt); node(pt.to, "portalOut", pt) end
+  local week = ns.UnlockWeekPath()
+  for _, pt in ipairs(learned) do
+    if RiftOpen(pt, week) then node(pt.from, "portalIn", pt); node(pt.to, "portalOut", pt) end
+  end
   for _, b in ipairs(Travel.BuiltinPortals()) do
-    local known = false
+    local known = not RiftOpen(b, week) -- (closed this week: left out too)
     for _, pt in ipairs(learned) do
       if SameSpot(pt.from, b.from, 120) and SameSpot(pt.to, b.to, 300) then known = true; break end
     end
@@ -839,7 +893,7 @@ local function Search(start, goal, cooling)
     done[u] = true
     if u == 1 then
       for j = 3, n do
-        if NK[j] == "tele" then Relax(1, j, NR[j].cast + load + penalty) end
+        if NK[j] == "tele" then Relax(1, j, NR[j].cast + (NR[j].noLoad and 0 or load) + penalty) end
       end
     end
     if NK[u] == "portalIn" then Relax(u, u + 1, PortalCost(NR[u])) end
@@ -873,7 +927,7 @@ function Travel.Plan(goal, start, cooling)
     local u = prev[at]
     local st
     if NK[at] == "tele" and u == 1 then
-      st = { kind = "tele", tele = NR[at], time = NR[at].cast + load }
+      st = { kind = "tele", tele = NR[at], time = NR[at].cast + (NR[at].noLoad and 0 or load) }
     elseif NK[at] == "portalOut" and NK[u] == "portalIn" and at == u + 1 then
       st = { kind = "portal", portal = NR[u], time = PortalCost(NR[u]) }
     else
@@ -980,6 +1034,7 @@ function Travel.SetPortalPin(pt)
 end
 
 function Travel.Init()
+  for _, b in ipairs(ZONE_TOYS) do D().tele["item:" .. b.itemID] = nil end -- (learned as one fixed spot before)
   BuildHearthSpells()
   C_Timer.After(10, BuildHearthSpells) -- toy item data loads lazily
   ns.DB.migrated = ns.DB.migrated or {}

@@ -5,20 +5,35 @@ local Win = {}
 ns.WQWindow = Win
 
 local St = ns.Style
-local WIDTH, ROW_H, MAX_ROWS = 440, 18, 22
+local BASE_W, XP_W = 440, 50 -- XP_W: room for the XP column, below level 90
+local WIDTH, ROW_H, MAX_ROWS = BASE_W, 18, 22
 local TOP = 66 -- first row, below the title bar, summary and column headers
 local ICON_SUPER = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:13:13|t"
 local ICON_WATCH = "|TInterface\\Buttons\\UI-CheckBox-Check:14:14|t"
-local SORTS = { "gold", "distance", "time", "zone" }
-local SORT_LABEL = { gold = "Gold", distance = "Distance", time = "Time left", zone = "Zone" }
+local SORTS = { "gold", "xp", "distance", "time", "zone" }
+local SORT_LABEL = { gold = "Gold", xp = "XP", distance = "Distance", time = "Time left", zone = "Zone" }
 -- columns: x, width, justify
 local COL = {
   icon = { 6, 16, "CENTER" }, name = { 24, 156 }, zone = { 184, 92 },
   dist = { 278, 46, "RIGHT" }, time = { 326, 54, "RIGHT" }, gold = { 382, 46, "RIGHT" },
+  xp = { 430, 48, "RIGHT" },
 }
 local ACCENT = St.ACCENT
 
 local function S() return ns.DB.settings.wqWin end
+
+-- XP is only shown, and sorted by, below level 90. The setting is shared by
+-- all characters: "xp" means gold on a level 90.
+local function ShowXP() return ns.WQ.GivesXP(ns.GetChar()) end
+local function SortKey()
+  local k = S().sort
+  return SORT_LABEL[k] and (k ~= "xp" or ShowXP()) and k or "gold"
+end
+-- 950, 12.4k
+local function ShortXP(n)
+  if n < 1000 then return tostring(n) end
+  return string.format(n < 99950 and "%.1fk" or "%.0fk", n / 1000)
+end
 
 local function Flat(parent, layer, r, g, b, a)
   local t = parent:CreateTexture(nil, layer or "BACKGROUND")
@@ -49,7 +64,9 @@ function Win:Create()
     St.Menu(b, function(_, root)
       root:CreateTitle("Sort by")
       for _, k in ipairs(SORTS) do
-        root:CreateRadio(SORT_LABEL[k], function() return s.sort == k end, function() s.sort = k; Win:Update() end)
+        if k ~= "xp" or ShowXP() then
+          root:CreateRadio(SORT_LABEL[k], function() return SortKey() == k end, function() s.sort = k; Win:Update() end)
+        end
       end
     end)
   end)
@@ -63,22 +80,23 @@ function Win:Create()
   self.summary:SetWordWrap(false)
 
   -- column headers
-  for key, label in pairs({ name = "Quest", zone = "Zone", dist = "Distance", time = "Left", gold = "Gold" }) do
+  for key, label in pairs({ name = "Quest", zone = "Zone", dist = "Distance", time = "Left", gold = "Gold", xp = "XP" }) do
     local c = COL[key]
     local fs = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     fs:SetPoint("TOPLEFT", 8 + c[1], -50)
     fs:SetWidth(c[2])
     fs:SetJustifyH(c[3] or "LEFT")
     fs:SetText(label)
+    if key == "xp" then self.xpHeader = fs; fs:Hide() end
   end
   St.Line(f, 63)
 
-  self.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  self.hint:SetPoint("BOTTOMLEFT", 10, 7)
-  self.hint:SetWidth(WIDTH - 100)
-  self.hint:SetJustifyH("LEFT")
-  self.hint:SetWordWrap(false)
-  self.hint:SetText(ns.WQ.CLICK_HINT)
+  self.hintText = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  self.hintText:SetPoint("BOTTOMLEFT", 10, 7)
+  self.hintText:SetWidth(WIDTH - 100)
+  self.hintText:SetJustifyH("LEFT")
+  self.hintText:SetWordWrap(false)
+  self.hintText:SetText(ns.WQ.CLICK_HINT)
 
   -- skipped quests: click for a menu to bring them back
   local sk = CreateFrame("Button", nil, f)
@@ -156,6 +174,15 @@ local function RowTooltip(self)
     if q.base and q.gold > q.base then
       GameTooltip:AddDoubleLine("  listed + War Mode", ns.Money(q.base) .. " + " .. ns.Money(q.gold - q.base), 0.6, 0.6, 0.6, 0.8, 0.8, 0.8)
     end
+    if q.xp then
+      local max = UnitXPMax and UnitXPMax("player") or 0
+      local big = BreakUpLargeNumbers or tostring
+      GameTooltip:AddDoubleLine("XP", big(q.xp)
+        .. (max > 0 and string.format(" (%.1f%% of a level)", q.xp / max * 100) or ""), 0.7, 0.7, 0.7, 1, 1, 1)
+      if q.xp > q.baseXP then
+        GameTooltip:AddDoubleLine("  listed + War Mode", big(q.baseXP) .. " + " .. big(q.xp - q.baseXP), 0.6, 0.6, 0.6, 0.8, 0.8, 0.8)
+      end
+    end
     if q.saZone then
       GameTooltip:AddLine("Counts toward the Special Assignment in " .. (q.saZone.zone or "?") .. ".", 1, 0.82, 0, true)
     end
@@ -191,7 +218,7 @@ local function CreateRow(parent)
     fs:SetWordWrap(false)
     return fs
   end
-  b.icon, b.name, b.zone, b.dist, b.time, b.gold = FS("icon"), FS("name"), FS("zone"), FS("dist"), FS("time"), FS("gold")
+  b.icon, b.name, b.zone, b.dist, b.time, b.gold, b.xp = FS("icon"), FS("name"), FS("zone"), FS("dist"), FS("time"), FS("gold"), FS("xp")
   b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   b.label:SetPoint("LEFT", 8, 0)
   b:SetScript("OnClick", function(self, button)
@@ -205,7 +232,7 @@ end
 -- One row: a section header ("Special Assignments") or a quest.
 local function FillRow(b, q, odd, nearest)
   local isHeader = q.header ~= nil
-  for _, k in ipairs({ "icon", "name", "zone", "dist", "time", "gold" }) do b[k]:SetShown(not isHeader) end
+  for _, k in ipairs({ "icon", "name", "zone", "dist", "time", "gold", "xp" }) do b[k]:SetShown(not isHeader) end
   b.label:SetShown(isHeader)
   b:EnableMouse(not isHeader)
   b.qid, b.q = (not isHeader) and q.qid or nil, q
@@ -227,6 +254,7 @@ local function FillRow(b, q, odd, nearest)
   b.dist:SetText(q.via and ("|cff888888" .. ns.WQ.FormatDistance(q.dist) .. "|r") or ns.WQ.FormatDistance(q.dist))
   local left = q.expires and (q.expires - now) or nil
   b.time:SetText(left and ((left < 4 * 3600 and "|cffff5555" or "|cff888888") .. ns.Duration(left) .. "|r") or "")
+  b.xp:SetText(q.xp and ShortXP(q.xp) or "")
   if q.isSA then
     b.name:SetText(q.short ~= "" and q.short or "Special Assignment")
     b.zone:SetText("|cff888888" .. (q.zone or "?") .. "|r")
@@ -238,11 +266,25 @@ local function FillRow(b, q, odd, nearest)
   end
 end
 
+-- Wider by the XP column while the character still gains XP.
+function Win:FitWidth()
+  local xp = ShowXP()
+  if self.xpShown == xp then return end
+  self.xpShown = xp
+  WIDTH = BASE_W + (xp and XP_W or 0)
+  self.frame:SetWidth(WIDTH)
+  self.summary:SetWidth(WIDTH - 20)
+  self.hintText:SetWidth(WIDTH - 100)
+  self.xpHeader:SetShown(xp)
+  for _, b in ipairs(self.rows) do b:SetWidth(WIDTH - 16) end
+end
+
 function Win:Update()
   local f = self.frame
   if not f or not f:IsShown() then return end
-  local s = S()
-  self.sortButton.text:SetText("|cff888888Sort:|r " .. (SORT_LABEL[s.sort] or "Gold"))
+  self:FitWidth()
+  local sortBy = SortKey()
+  self.sortButton.text:SetText("|cff888888Sort:|r " .. SORT_LABEL[sortBy])
 
   local c = ns.GetChar()
   local list, total = ns.WQ.Remaining(c)
@@ -263,9 +305,10 @@ function Win:Update()
   end
   for _, q in ipairs(list) do
     SetDistance(q)
+    q.xp, q.baseXP = ns.WQ.XP(q.qid)
     q.saZone = ns.WQ.CountsForSA(q.title) and saZones[ns.WQ.SAZoneKey(q.zone)] or nil
   end
-  if s.sort == "distance" then
+  if sortBy == "distance" then
     -- nearest first; then quests through a portal or teleport (loading
     -- screens, cooldowns), nearest first; those with no known way last, by gold
     table.sort(list, function(a, b)
@@ -274,9 +317,14 @@ function Win:Update()
       if a.dist or b.dist then return a.dist ~= nil end
       return a.gold > b.gold
     end)
-  elseif s.sort == "time" then
+  elseif sortBy == "xp" then
+    table.sort(list, function(a, b)
+      if (a.xp or 0) ~= (b.xp or 0) then return (a.xp or 0) > (b.xp or 0) end
+      return a.gold > b.gold
+    end)
+  elseif sortBy == "time" then
     table.sort(list, function(a, b) return (a.expires or math.huge) < (b.expires or math.huge) end)
-  elseif s.sort == "zone" then
+  elseif sortBy == "zone" then
     table.sort(list, function(a, b)
       if (a.zone or "") ~= (b.zone or "") then return (a.zone or "") < (b.zone or "") end
       return a.gold > b.gold
@@ -287,7 +335,7 @@ function Win:Update()
   local note = ""
   local wm = c.warmode or 0
   if wm > 0 then note = string.format("  ·  |cffff8040+%d%% War Mode|r", wm) end
-  if s.sort == "distance" and not pc then note = note .. "  ·  |cffff5555your position is unavailable here|r" end
+  if sortBy == "distance" and not pc then note = note .. "  ·  |cffff5555your position is unavailable here|r" end
   self.summary:SetText(string.format("|cffffffff%d|r open  ·  %s  ·  |cff888888scanned %s|r%s", #list, ns.Money(total), scanned, note))
 
   -- The gold world quests first; Special Assignments below them (they're
@@ -318,7 +366,7 @@ function Win:Update()
     b:ClearAllPoints()
     b:SetPoint("TOPLEFT", 8, -(TOP + (i - 1) * ROW_H))
     if q.header then odd = false else odd = not odd end
-    FillRow(b, q, odd, s.sort == "distance" and i == firstWQ and q.dist ~= nil)
+    FillRow(b, q, odd, sortBy == "distance" and i == firstWQ and q.dist ~= nil)
     b:Show()
   end
   for i = shown + 1, #self.rows do self.rows[i]:Hide(); self.rows[i].qid = nil end

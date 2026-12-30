@@ -9,7 +9,7 @@ Gold Circuit is built for World of Warcraft: Midnight. Log each alt once and it 
 ## Features
 
 **Weekly tracking for every character**
-- Apex Cache, Turn Back the Surge (Venom-Covered Chest), Harandar, Runestones, Abundance, Special Assignments and Crafting Orders — plus optional Aqir and Stormarion Assault. The Apex Cache counts its two kinds of quest ("Midnight:" weeklies and Trailing Xal'atath, each resetting every second week, a week apart); crafting orders count per crafting profession.
+- Apex Cache, Turn Back the Surge (Venom-Covered Chest), Harandar, Runestones, Abundance, Special Assignments and Crafting Orders — plus optional Stormarion Assault, Void Assaults and Heroic Showdown. The Apex Cache counts its two kinds of quest ("Midnight:" weeklies and Trailing Xal'atath, each resetting every second week, a week apart); crafting orders count per crafting profession.
 - Completion comes from the game's own quest flags, so it's right on every alt — including what you did before installing.
 - Knows the rules: nothing below level 80, the Coiled Isle and some weeklies need 90, and Runestones / Harandar / Abundance open again at 90.
 - Right-click anything to mark it done or not done yourself.
@@ -21,13 +21,8 @@ Gold Circuit is built for World of Warcraft: Midnight. Log each alt once and it 
 
 **World quests and Special Assignments**
 - Every gold world quest in the Midnight zones with its reward (War Mode bonus included), time left and distance.
-- The **World Quest Tracker** window: hover for objectives, right-click to skip a quest for the session or for good, sort by gold, distance, time or zone.
+- The **World Quest Tracker** window: hover for objectives, right-click to skip a quest for the session or for good, sort by gold, distance, time or zone, and by XP below level 90.
 - Special Assignments with how many are up and how far each one is from unlocking.
-
-**Aqir invasions**
-- Running / next start / reward claimed straight from the map's Events tab — no more "active" for an invasion other players already finished.
-- Knows when you've had this week's reward on each character, even for runs the addon didn't see.
-- Optional reminder before it starts.
 
 **Navigation**
 - Directions to the quest you're tracking: fly directly, or use your Hearthstone, a teleport or a portal if that's faster. A **Use** button casts it.
@@ -58,11 +53,13 @@ The more you play, the better it gets: quest IDs, quest givers, reward averages 
 | `/gc done <activity>` · `undo <activity>` | Mark done / not done (or right-click it) |
 | `/gc unskip` | Bring back skipped world quests |
 | `/gc travel` | List learned hearthstone, teleports and portals (`del <n>`, `forget`) |
+| `/gc unlocks` | Guide to the quests that unlock weeklies (`preview`: as if none were done, `check`: list them in chat) |
+| `/gc pouches` | Find old Field Pouch gold logged as Other (`move`, `undo`) |
 | `/gc pin [activity]` | Show the map marker or pin you clicked; with an activity, save it as its spot (`/gc pin abundance`: this week's grotto, `/gc pin runestones`: where it's picked up) |
-| `/gc events [activity]` · `/gc sa` | Event (Aqir, Abundance…) / Special Assignment diagnostics |
+| `/gc events [activity]` · `/gc sa` | Event (Abundance, Stormarion…) / Special Assignment diagnostics |
 | `/gc help` | All commands |
 
-Activity names: `apex venom harandar runestones abundance special aqir crafting stormarion`
+Activity names: `apex venom harandar runestones abundance special crafting stormarion voidassault showdown`
 
 ## FAQ
 
@@ -75,18 +72,16 @@ That alt hasn't been logged in since its world quests / Special Assignments were
 **A weekly was matched to the wrong quest.**
 `/gc forget <activity>` clears it, `/gc learn <activity> <questID>` sets it, `/gc ids` lists what's learned.
 
-**Something's wrong with an event (Aqir, Abundance) or Special Assignments.**
+**Something's wrong with an event (Abundance, Stormarion) or Special Assignments.**
 `/gc events <activity>` and `/gc sa` print exactly what the game reports — paste the output in a bug report.
 
 ## How it works (details)
 
 **Quest detection.** Built-in quest IDs cover the Apex weeklies, Turn Back the Surge, Abundance, Runestones and Harandar. Everything else is matched by title the first time it's in your log or turned in; its ID is then learned for the whole account and checked on every alt with the game's completion flags. Gold estimates switch to your real average once you've opened that activity's cache (Setup: **Use avg** / type your own value).
 
-**Aqir.** Completion counts when the event's reward quest is turned in, when you loot the Aqir Research Satchel, or when the event's hidden weekly flag is set on a character. The Events tab only lists events on the continent you're on; elsewhere the addon falls back to "starts every hour".
-
 **World quests.** The Midnight zone maps are scanned at login, on zone change, when you open a window and every 5 minutes. Each alt remembers which were open when you last played it. A character too low for a quest is shown no reward, so its scans don't overwrite the gold for everyone.
 
-**Quest givers.** Best first: the NPC you talked to that offered the weekly (exact spot and name), a quest hub on the map that offers it, or a "!" quest offer on the zone map. Aqir points to the Aqir Researchers between invasions and to the invasion while it runs.
+**Quest givers.** Best first: the NPC you talked to that offered the weekly (exact spot and name), a quest hub on the map that offers it, or a "!" quest offer on the zone map.
 
 **Navigation.** Distances are straight lines, so routes over mountains take a bit longer than estimated. Flying speed, loading-screen time and the minimum time a teleport must save are set in Setup. The Use button can't be set up during combat, so it hides then.
 

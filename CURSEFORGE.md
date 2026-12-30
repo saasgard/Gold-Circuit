@@ -12,7 +12,7 @@ Log each character in once and the addon remembers what they have left this week
 
 ### What it tracks
 
-Apex Cache, Turn Back the Surge, Harandar, Runestones, Abundance, Special Assignments and Crafting Orders, plus Aqir and Stormarion Assault if you want them.
+Apex Cache, Turn Back the Surge, Harandar, Runestones, Abundance, Special Assignments and Crafting Orders, plus Stormarion Assault, Void Assaults and Heroic Showdown if you want them.
 
 Completion comes from the game's own quest flags, so it's right on every alt, including things you did before you installed the addon. It knows the level rules too: nothing shows up below 80, some weeklies and the Coiled Isle need 90, and Runestones, Harandar and Abundance open up again when you hit 90.
 
@@ -35,7 +35,7 @@ Special Assignments show how many are up and how close each one is to unlocking.
 
 ### Events
 
-For Aqir, the addon reads the map's Events tab, so it knows when an invasion is actually running (not just scheduled), when the next one starts, and whether you've already had this week's reward on each character. You can turn on a reminder before it starts. Abundance and Stormarion Assault use the same Events tab to find this week's location.
+For Abundance and Stormarion Assault, the addon reads the map's Events tab to find this week's location.
 
 ### Getting there
 
@@ -69,4 +69,4 @@ Zone scanning, world quests, completion checks and navigation work in every lang
 
 ### Found a bug?
 
-Let me know on the issue tracker. If it's about an event (Aqir, Abundance) or Special Assignments, include the output of **/gc events** followed by the activity (e.g. **/gc events abundance**) or **/gc sa**, because that shows exactly what the game is reporting.
+Let me know on the issue tracker. If it's about an event (Abundance, Stormarion) or Special Assignments, include the output of **/gc events** followed by the activity (e.g. **/gc events abundance**) or **/gc sa**, because that shows exactly what the game is reporting.

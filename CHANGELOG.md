@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.0-beta1
+
+### New
+- Two more optional activities, off by default (tick them in Setup > Activities): **Void Assaults** (Ranger's Cache) and **Heroic Showdown** (Riftstalker's Overflowing caches; the game recommends 3 or more geared players). They pay less than the other weekly caches.
+- Unlock guide: the quests that unlock Runestones, Abundance, Void Assaults and Heroic Showdown, step by step. It reads what your Warband has already done. Heroic Showdown counts per character: the guide says when an alt can skip its quests. Go opens a small guide for that chain, one step at a time: what to do, where, and your live quest objectives. It moves on by itself: it tracks a quest when you accept it and points to the next one when you turn it in. Its Auto-accept and Auto turn-in ticks do that for the chain's quests when you talk to the NPC (off by default, hold Shift to do it yourself). It never picks a reward for you. Tick This character only in the list to do the quests on a character that hasn't, even if your Warband has. Open it with `/gc unlocks`, Setup > Activities, or by clicking a weekly that isn't unlocked yet.
+- World Quest Tracker: characters below 90 see the XP each quest gives (with the War Mode bonus), and can sort by it. XP from weeklies is recorded when you turn them in, for later use.
+
+### Changes
+- Directions know the way to Val and Naigtal: the Voidstorm rift leads to one of them, taking turns by week. Inside, the Lightveil Recall Beacon is used when it's faster back to the base.
+- Aqir is gone, as the event has ended: it's no longer tracked or counted in the estimates, and its settings and reminder are removed. Gold you earned from it stays in your Cashflow.
+- Turn Back the Surge: every Venom-Soaked Satchel you open now counts toward its gold, before, during or after the quest (ones already in your log too), and its estimate includes the three you get doing it.
+- Cashflow: gold from pouches is logged as Container instead of Other. `/gc pouches` finds old Field Pouch gold in your log and can move it to Void Assaults (a guess by amount: it shows what it found first, and can be undone).
+
 ## 1.5.0
 
 ### Changes

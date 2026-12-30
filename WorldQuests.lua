@@ -165,6 +165,27 @@ function WQ.IsEstimate(c)
   return c ~= ns.GetChar() and c.wqOpen == nil
 end
 
+-- The XP a quest gives this character with its War Mode bonus, and without
+-- (as the game's tooltip shows it); nil at 90 and until its reward data has loaded. It depends on the level, so
+-- it's read live and never kept in the list shared by all characters.
+function WQ.GivesXP(c) return (c.level or 0) < 90 end
+function WQ.XP(qid)
+  if not (GetQuestLogRewardXP and qid and qid > 0 and WQ.GivesXP(ns.GetChar())) then return nil end
+  if not (HaveQuestRewardData and HaveQuestRewardData(qid)) then
+    if C_TaskQuest.RequestPreloadRewardData and not waitingForData[qid] then
+      waitingForData[qid] = true
+      C_TaskQuest.RequestPreloadRewardData(qid)
+    end
+    return nil
+  end
+  local total, base = GetQuestLogRewardXP(qid)
+  local xp = base or total or 0
+  if xp <= 0 then return nil end
+  local wm = ns.GetChar().warmode or 0
+  if C_QuestLog.QuestCanHaveWarModeBonus and not C_QuestLog.QuestCanHaveWarModeBonus(qid) then wm = 0 end
+  return math.floor(xp * (1 + wm / 100) + 0.5), xp
+end
+
 -- For map events like Aqir: the reward tells us if this week is done.
 -- Returns "open" (epic bag offered), "done" (token offered) or nil (unknown yet).
 local function EventRewardState(qid)
@@ -433,7 +454,7 @@ function WQ.OnDataLoaded(qid)
     waitingForData[qid] = nil
     local g = GetQuestLogRewardMoney and GetQuestLogRewardMoney(qid) or 0
     if g > 0 or (ns.GetChar().level or 0) >= (e.minLevel or 80) then
-      if e.gold ~= g then e.gold = g; ns.Refresh() end
+      if e.gold ~= g or WQ.GivesXP(ns.GetChar()) then e.gold = g; ns.Refresh() end
     end
     return
   end

@@ -182,16 +182,17 @@ function P.For(a)
   local p = ns.DB.pickups and ns.DB.pickups[a.key]
   -- Abundance's quest giver moves with the zone: only this week's counts
   if p and a.pickupMoves and (p.t or 0) < ns.NextReset() - 604800 then p = nil end
-  if p or not a.pickup then return p end
-  if not builtin[a.key] then
-    local b = Point(a.pickup[1], a.pickup[2], a.pickup[3])
+  local at = a.pickupWeeks and a.pickupWeeks[ns.UnlockWeekPath()] or a.pickup
+  if p or not at then return p end
+  if not builtin[at] then
+    local b = Point(at[1], at[2], at[3])
     if b and b.zone ~= "?" then
-      b.source, b.label = "builtin", "quest giver"
-      builtin[a.key] = b
+      b.source, b.label = "builtin", at[4] or "quest giver"
+      builtin[at] = b
     end
     return b
   end
-  return builtin[a.key]
+  return builtin[at]
 end
 
 function P.SourceText(p)
@@ -400,6 +401,97 @@ function P.OnAccepted(a)
   if placed and a and placed.key == a.key then P.ClearPin("picked up " .. a.name) end
 end
 
+-- The next quest of an unlock chain (a.unlockSteps): track it when it's in
+-- the quest log, else guide to who starts it.
+function P.NavigateUnlock(a, st)
+  local name = ns.UnlockTitle(st)
+  if C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(st.id) and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
+    if C_QuestLog.AddQuestWatch then pcall(C_QuestLog.AddQuestWatch, st.id) end
+    if placed and placed.key == "unlock-" .. a.key then P.ClearPin() end
+    C_SuperTrack.SetSuperTrackedQuestID(st.id)
+    ns.Print("Tracking " .. name .. " (it's in your quest log).")
+    return
+  end
+  if not st.at then
+    ns.Warn(string.format("%s: get it from %s, where you turned in the quest before it.", name, st.who or "?"))
+    return
+  end
+  local p = { map = st.at[1], mx = st.at[2], my = st.at[3], zone = st.zone, label = st.who, qid = st.id }
+  Pin(p, name .. " (pick up)", "unlock-" .. a.key)
+  ns.Print(string.format("Directions to pick up %s from %s (%s %.0f, %.0f).", name, st.who or "?", st.zone or "?", p.mx * 100, p.my * 100))
+end
+
+-- Accepts and turns in the open unlock guide's quests at an NPC (its
+-- "Auto-accept" and "Auto turn-in" ticks). Only those; hold Shift to do it
+-- yourself. Never picks a reward, or pays gold to turn one in.
+-- from = "gossip" / "greeting" (an NPC's list), "detail" (a quest offered),
+-- "progress" / "complete" (turning one in)
+function P.AutoQuest(from)
+  if IsShiftKeyDown and IsShiftKeyDown() then return end
+  if not (ns.UI and ns.UI.GuideQuests) then return end
+  local take, hand = ns.UI.GuideQuests("unlockAccept"), ns.UI.GuideQuests("unlockTurnIn")
+  if not (take or hand) then return end
+  local function New(id)
+    return take and id and take[id] and not (C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(id))
+  end
+  local function Mine(id) return hand and id and hand[id] end
+  local id = GetQuestID and GetQuestID()
+
+  if from == "detail" then
+    if not New(id) then return end
+    -- some quests are already accepted when shown: only their window is left
+    if QuestGetAutoAccept and QuestGetAutoAccept() then
+      if CloseQuest then CloseQuest() end
+    elseif AcceptQuest then
+      AcceptQuest()
+    end
+  elseif from == "progress" then
+    if Mine(id) and IsQuestCompletable and IsQuestCompletable() and CompleteQuest
+      and (GetQuestMoneyToGet and GetQuestMoneyToGet() or 0) == 0 then
+      CompleteQuest()
+    end
+  elseif from == "complete" then
+    if not (Mine(id) and GetQuestReward and GetNumQuestChoices) then return end
+    if (GetQuestMoneyToGet and GetQuestMoneyToGet() or 0) > 0 then return end
+    local n = GetNumQuestChoices() or 0
+    if n <= 1 then GetQuestReward(n) end -- more: you pick
+  elseif from == "gossip" and C_GossipInfo then
+    -- turn in first, that can open up the next quest
+    if C_GossipInfo.GetActiveQuests and C_GossipInfo.SelectActiveQuest then
+      local ok, list = pcall(C_GossipInfo.GetActiveQuests)
+      for _, q in ipairs(ok and list or {}) do
+        if q.isComplete and Mine(q.questID) then C_GossipInfo.SelectActiveQuest(q.questID) return end
+      end
+    end
+    if C_GossipInfo.GetAvailableQuests and C_GossipInfo.SelectAvailableQuest then
+      local ok, list = pcall(C_GossipInfo.GetAvailableQuests)
+      for _, q in ipairs(ok and list or {}) do
+        if New(q.questID) then C_GossipInfo.SelectAvailableQuest(q.questID) return end
+      end
+    end
+  elseif from == "greeting" then
+    if GetNumActiveQuests and GetActiveQuestID and GetActiveTitle and SelectActiveQuest then
+      for i = 1, GetNumActiveQuests() or 0 do
+        local _, complete = GetActiveTitle(i)
+        if complete and Mine(GetActiveQuestID(i)) then SelectActiveQuest(i) return end
+      end
+    end
+    if GetNumAvailableQuests and GetAvailableQuestInfo and SelectAvailableQuest then
+      for i = 1, GetNumAvailableQuests() or 0 do
+        local _, _, _, _, qid = GetAvailableQuestInfo(i)
+        if New(qid) then SelectAvailableQuest(i) return end
+      end
+    end
+  end
+end
+
+-- A spot of an unlock quest (st.spots): { label, zone, { mapID, x, y } }.
+function P.NavigateSpot(a, sp)
+  local at = sp[3]
+  Pin({ map = at[1], mx = at[2], my = at[3], zone = sp[2], label = sp[1] }, sp[1], "unlock-" .. a.key)
+  ns.Print(string.format("Directions to %s (%s %.0f, %.0f).", sp[1], sp[2], at[2] * 100, at[3] * 100))
+end
+
 -- Click on a weekly: track it, or guide to the quest giver.
 function P.Navigate(a)
   local c = ns.GetChar()
@@ -408,6 +500,11 @@ function P.Navigate(a)
     if C_QuestLog.AddQuestWatch then pcall(C_QuestLog.AddQuestWatch, qid) end
     C_SuperTrack.SetSuperTrackedQuestID(qid)
     ns.Print("Tracking " .. a.name .. " (it's in your quest log).")
+    return
+  end
+  -- not offered until it's unlocked: the guide to that instead
+  if not ns.UnlockState(a) then
+    ns.UI:OpenUnlockGuide(a, true)
     return
   end
   if a.schedule or a.mapEvent then

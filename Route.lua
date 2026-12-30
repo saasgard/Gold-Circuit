@@ -9,7 +9,9 @@ function ns.EstGold(a)
     local L = ns.DB.learned[a.key]
     if L and (L.cN or 0) > 0 then
       local q = (L.qN or 0) > 0 and (L.qS / L.qN) or 0
-      return math.floor(L.cS / L.cN + q), true
+      -- its events' bags on top (a.bags)
+      local bag = (L.bN or 0) > 0 and L.bS / L.bN or (a.bagGold or 0) * 10000
+      return math.floor(L.cS / L.cN + q + (a.bagsPer or 0) * bag), true
     elseif a.kind == "crafting" then
       -- average weekly crafting-order income across all characters with data
       local sum, n = 0, 0
@@ -23,6 +25,8 @@ function ns.EstGold(a)
 end
 
 function ns.ZoneFor(a)
+  local p = a.pickupWeeks and ns.Pickups and ns.Pickups.For(a) -- takes turns: this week's
+  if p and p.zone then return p.zone end
   return ns.DB.zones[a.key] or a.zone or "Zone not learned yet"
 end
 
